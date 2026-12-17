@@ -464,7 +464,7 @@ function Install-PowerShell7ViaOfficialMicrosoftRelease {
         else {
             $stagingPwsh = Join-Path $workDir "pwsh-staging"
             $perUserTarget = Join-Path $env:LOCALAPPDATA "Programs\PowerShell\7"
-            Test-ZipPackageSafe -PackagePath $dlPath -StagingRoot $stagingPwsh -MaxEntries 3000 -MaxTotalBytes ([int64]629145600) -RequiredEntry "pwsh.exe"
+            Test-ZipPackageSafe -PackagePath $dlPath -StagingRoot $stagingPwsh -MaxEntries 3000 -MaxTotalBytes ([int64]629145600) -MaxCompressionRatio 150.0 -RequiredEntry "pwsh.exe"
 
             Write-Step "Extracting PowerShell 7 (per-user) to $perUserTarget..."
             New-Item -ItemType Directory -Path $stagingPwsh -Force | Out-Null
@@ -617,6 +617,7 @@ function Test-ZipPackageSafe {
         [int]$MaxEntries = $MaxZipEntries,
         [int64]$MaxTotalBytes = $MaxZipTotalUncompressedBytes,
         [int64]$MaxSingleBytes = $MaxZipSingleFileBytes,
+        [double]$MaxCompressionRatio = $MaxZipCompressionRatio,
         [string]$RequiredEntry = ""
     )
 
@@ -674,10 +675,10 @@ function Test-ZipPackageSafe {
                 if ($entry.Length -gt 0 -and $entry.CompressedLength -eq 0) {
                     throw "Rejected suspicious ZIP entry '$normalized': non-zero length with zero compressed size."
                 }
-                if ($entry.Length -gt 65536 -and $entry.CompressedLength -gt 0) {
+                if ($entry.Length -gt 1048576 -and $entry.CompressedLength -gt 0) {
                     $ratio = $entry.Length / [double]$entry.CompressedLength
-                    if ($ratio -gt $MaxZipCompressionRatio) {
-                        throw "Rejected potential zip bomb entry '$normalized': compression ratio (${ratio}:1) exceeds ${MaxZipCompressionRatio}:1."
+                    if ($ratio -gt $MaxCompressionRatio) {
+                        throw "Rejected potential zip bomb entry '$normalized': compression ratio (${ratio}:1) exceeds ${MaxCompressionRatio}:1."
                     }
                 }
             }
@@ -689,8 +690,8 @@ function Test-ZipPackageSafe {
 
         if ($totalUncompressed -gt 1048576 -and $totalCompressed -gt 0) {
             $overallRatio = $totalUncompressed / [double]$totalCompressed
-            if ($overallRatio -gt $MaxZipCompressionRatio) {
-                throw "Rejected potential zip bomb archive: overall compression ratio (${overallRatio}:1) exceeds ${MaxZipCompressionRatio}:1."
+            if ($overallRatio -gt $MaxCompressionRatio) {
+                throw "Rejected potential zip bomb archive: overall compression ratio (${overallRatio}:1) exceeds ${MaxCompressionRatio}:1."
             }
         }
     }
@@ -829,7 +830,7 @@ function Ensure-RequiredDependencies {
         else {
             $perUserDotnet = Join-Path $env:LOCALAPPDATA "Microsoft\dotnet"
             $stagingDotnet = Join-Path $workDir "dotnet-staging"
-            Test-ZipPackageSafe -PackagePath $dlFile -StagingRoot $stagingDotnet -MaxEntries 2500 -MaxTotalBytes ([int64]524288000)
+            Test-ZipPackageSafe -PackagePath $dlFile -StagingRoot $stagingDotnet -MaxEntries 2500 -MaxTotalBytes ([int64]524288000) -MaxCompressionRatio 150.0
 
             Write-Step "Installing .NET 8 Windows Desktop Runtime (per-user, no reboot required) to $perUserDotnet..."
             New-Item -ItemType Directory -Path $stagingDotnet -Force | Out-Null

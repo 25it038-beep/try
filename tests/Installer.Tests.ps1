@@ -172,6 +172,17 @@ Describe "HS Messenger Zero-Config Installer & CLI Tests (Windows 10/11 PowerShe
             { Test-HSZipPackage -PackagePath $z -StagingRoot $s } | Should -Throw "*HSMessenger.exe not found*"
         }
 
+        $resourceZip = Join-Path $script:TestRoot "resource-dll.zip"
+        $smallZeroResource = New-Object byte[] (256 * 1024)
+        New-TestZip -ZipPath $resourceZip -Entries @{
+            "HSMessenger.exe" = (New-TestPeBytes)
+            "shared/Microsoft.WindowsDesktop.App/8.0.34/System.Diagnostics.EventLog.Messages.dll" = $smallZeroResource
+        }
+        InModuleScope HSMessenger -Parameters @{ z = $resourceZip; s = $staging } {
+            param($z, $s)
+            { Test-HSZipPackage -PackagePath $z -StagingRoot $s } | Should -Not -Throw
+        }
+
         $bombZip = Join-Path $script:TestRoot "bomb.zip"
         $zeroPayload = New-Object byte[] (2 * 1024 * 1024)
         New-TestZip -ZipPath $bombZip -Entries @{ "HSMessenger.exe" = (New-TestPeBytes); "bigzero.bin" = $zeroPayload }

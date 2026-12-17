@@ -425,7 +425,7 @@ function Test-HSZipPackage {
                 if ($entry.Length -gt 0 -and $entry.CompressedLength -eq 0) {
                     throw "Rejected suspicious ZIP entry '$normalized': non-zero uncompressed length with zero compressed length."
                 }
-                if ($entry.Length -gt 65536 -and $entry.CompressedLength -gt 0) {
+                if ($entry.Length -gt 1048576 -and $entry.CompressedLength -gt 0) {
                     $ratio = $entry.Length / [double]$entry.CompressedLength
                     if ($ratio -gt $script:MaxZipCompressionRatio) {
                         throw "Rejected potential zip bomb entry '$normalized': compression ratio (${ratio}:1) exceeds $($script:MaxZipCompressionRatio):1."
