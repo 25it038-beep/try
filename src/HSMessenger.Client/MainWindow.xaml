@@ -1,0 +1,142 @@
+<Window x:Class="HSMessenger.Client.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:views="clr-namespace:HSMessenger.Client.Views"
+        xmlns:viewModels="clr-namespace:HSMessenger.Client.ViewModels"
+        mc:Ignorable="d"
+        Title="HS Messenger" Height="720" Width="1100"
+        WindowStartupLocation="CenterScreen"
+        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        TextElement.FontWeight="Regular"
+        TextElement.FontSize="13"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Auto"
+        Background="{DynamicResource MaterialDesignPaper}"
+        FontFamily="{DynamicResource MaterialDesignFont}"
+        DataContext="{Binding MainViewModel, Source={StaticResource Locator}}">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesignTheme.Defaults.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Sidebar: Conversations & Network Status -->
+        <Border Grid.Column="0" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <!-- Header -->
+                <Border DockPanel.Dock="Top" Padding="16" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,0,0,1">
+                    <StackPanel Orientation="Horizontal">
+                        <materialDesign:PackIcon Kind="MessageText" Width="28" Height="28" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryHueMidBrush}" />
+                        <TextBlock Text="HS Messenger" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Network Status Bar -->
+                <Border DockPanel.Dock="Top" Padding="12,8" Background="{DynamicResource MaterialDesignCardBackground}">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="NetworkStatusIndicator" Style="{StaticResource StatusIndicator}" Fill="Gray" />
+                        <TextBlock x:Name="NetworkStatusText" Style="{StaticResource NetworkStatusText}" Text="OFFLINE" Foreground="Gray" />
+                        <TextBlock x:Name="NetworkModeText" Style="{StaticResource NetworkStatusText}" Text="" FontSize="10" Foreground="{DynamicResource MaterialDesignBodyLight}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Search -->
+                <Border DockPanel.Dock="Top" Padding="12,8" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,0,0,1">
+                    <TextBox materialDesign:HintAssist.Hint="Search conversations..." 
+                             materialDesign:TextFieldAssist.HasClearButton="True"
+                             Style="{StaticResource MaterialDesignFloatingHintTextBox}" />
+                </Border>
+
+                <!-- Conversation List -->
+                <ListView x:Name="ConversationsList" 
+                          ItemsSource="{Binding Conversations}"
+                          SelectedItem="{Binding SelectedConversation, Mode=TwoWay}"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          DockPanel.Dock="Top">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="12,8" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,0,0,1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    
+                                    <!-- Avatar -->
+                                    <Border Width="44" Height="44" CornerRadius="22" 
+                                            Background="{DynamicResource PrimaryHueMidBrush}"
+                                            Grid.Column="0">
+                                        <TextBlock Text="{Binding DisplayNameInitial}" 
+                                                   FontSize="16" FontWeight="Bold" 
+                                                   Foreground="White" 
+                                                   HorizontalAlignment="Center" 
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <!-- Info -->
+                                    <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DisplayName}" 
+                                                   FontWeight="Medium" 
+                                                   FontSize="14" 
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding LastMessagePreview}" 
+                                                   FontSize="12" 
+                                                   Foreground="{DynamicResource MaterialDesignBodyLight}" 
+                                                   TextTrimming="CharacterEllipsis" 
+                                                   MaxWidth="200" />
+                                    </StackPanel>
+
+                                    <!-- Status & Time -->
+                                    <StackPanel Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <Ellipse Width="8" Height="8" 
+                                                 Fill="{Binding IsOnline, Converter={StaticResource BoolToBrushConverter}, ConverterParameter=Green;Gray}" 
+                                                 Margin="0,0,0,2" HorizontalAlignment="Right" />
+                                        <TextBlock Text="{Binding LastMessageTime}" 
+                                                   FontSize="10" 
+                                                   Foreground="{DynamicResource MaterialDesignBodyLight}" 
+                                                   HorizontalAlignment="Right" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <!-- Bottom Actions -->
+                <Border DockPanel.Dock="Bottom" Padding="12" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,1,0,0">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource MaterialDesignIconButton}" 
+                                ToolTip="Settings" 
+                                Command="{Binding OpenSettingsCommand}">
+                            <materialDesign:PackIcon Kind="Cog" />
+                        </Button>
+                        <Button Style="{StaticResource MaterialDesignIconButton}" 
+                                ToolTip="New Conversation" 
+                                Command="{Binding NewConversationCommand}"
+                                Margin="8,0,0,0">
+                            <materialDesign:PackIcon Kind="Plus" />
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </DockPanel>
+        </Border>
+
+        <!-- Main Content: Conversation View -->
+        <Border Grid.Column="1">
+            <ContentControl Content="{Binding SelectedConversationView}" />
+        </Border>
+    </Grid>
+</Window>

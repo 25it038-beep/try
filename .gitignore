@@ -1,0 +1,78 @@
+# Build outputs
+build/
+bin/
+obj/
+dist/
+*.nupkg
+
+# IDE
+.vs/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# .NET
+*.user
+*.suo
+*.userprefs
+*.sln.docstates
+
+# Test results
+TestResults/
+*.trx
+coverage/
+
+# Logs
+*.log
+logs/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Render backend
+src/HSMessenger.RenderBackend/node_modules/
+src/HSMessenger.RenderBackend/dist/
+src/HSMessenger.RenderBackend/*.log
+src/HSMessenger.RenderBackend/npm-debug.log*
+
+# Keys and secrets
+*.key
+*.pem
+*.pfx
+secrets.json
+
+# Local database
+*.db
+*.sqlite
+
+# Temporary
+*.tmp
+*.temp
+temp/
+tmp/
+
+# Package
+*.zip
+*.msi
+
+# Visual Studio Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+
+# Rider
+.idea/
+
+# NuGet
+packages/
+*.nupkg

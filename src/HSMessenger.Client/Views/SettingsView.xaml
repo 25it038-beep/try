@@ -1,0 +1,117 @@
+<Window x:Class="HSMessenger.Client.Views.SettingsView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        xmlns:viewModels="clr-namespace:HSMessenger.Client.ViewModels"
+        mc:Ignorable="d"
+        Title="Settings" Height="500" Width="600"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        d:DataContext="{d:DesignInstance viewModels:SettingsViewModel}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <TextBlock Grid.Row="0" Text="Settings" FontSize="24" FontWeight="Bold" Margin="0,0,0,24" />
+
+        <!-- Settings Content -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <!-- Profile -->
+                <GroupBox Header="Profile" Style="{StaticResource MaterialDesignCardGroupBox}" Margin="0,0,0,16">
+                    <StackPanel Margin="16">
+                        <TextBox Text="{Binding DisplayName}" 
+                                 materialDesign:HintAssist.Hint="Display Name"
+                                 Style="{StaticResource MaterialDesignFloatingHintTextBox}" />
+                        
+                        <TextBlock Text="Device Fingerprint:" FontWeight="Medium" Margin="0,16,0,4" />
+                        <Border Background="{DynamicResource MaterialDesignCardBackground}" Padding="12" CornerRadius="4" BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="1">
+                            <TextBlock Text="{Binding Fingerprint}" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" />
+                        </Border>
+                        
+                        <Button Content="Copy Fingerprint" Style="{StaticResource MaterialDesignOutlinedButton}" 
+                                Command="{Binding CopyFingerprintCommand}" Margin="0,12,0,0" />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- Network -->
+                <GroupBox Header="Network" Style="{StaticResource MaterialDesignCardGroupBox}" Margin="0,0,0,16">
+                    <StackPanel Margin="16">
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <materialDesign:PackIcon Kind="Server" Width="20" Height="20" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock Text="Render Server URL" VerticalAlignment="Center" FontWeight="Medium" />
+                        </StackPanel>
+                        <TextBox Text="{Binding RenderServerUrl}" 
+                                 materialDesign:HintAssist.Hint="wss://your-app.onrender.com"
+                                 Style="{StaticResource MaterialDesignFloatingHintTextBox}" />
+                        
+                        <CheckBox Content="Auto-connect to Render" 
+                                  IsChecked="{Binding AutoConnectRender}" 
+                                  Margin="0,12,0,0" />
+                        
+                        <CheckBox Content "Prefer Local Network" 
+                                  IsChecked="{Binding PreferLocalNetwork}" 
+                                  Margin="0,8,0,0" />
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- Security -->
+                <GroupBox Header="Security" Style="{StaticResource MaterialDesignCardGroupBox}" Margin="0,0,0,16">
+                    <StackPanel Margin="16">
+                        <TextBlock Text="Trusted Devices" FontWeight="Medium" Margin="0,0,0,8" />
+                        
+                        <ListView ItemsSource="{Binding TrustedDevices}" BorderThickness="0" Background="Transparent">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Fingerprint}" FontSize="11" Foreground="{DynamicResource MaterialDesignBodyLight}" FontFamily="Consolas" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Style="{StaticResource MaterialDesignIconButton}" 
+                                                ToolTip="Remove Trust" 
+                                                Command="{Binding DataContext.RemoveTrustCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding Fingerprint}">
+                                            <materialDesign:PackIcon Kind="Delete" />
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </GroupBox>
+
+                <!-- Advanced -->
+                <GroupBox Header="Advanced" Style="{StaticResource MaterialDesignCardGroupBox}" Margin="0,0,0,16">
+                    <StackPanel Margin="16">
+                        <Button Content="Export Identity (Backup)" Style="{StaticResource MaterialDesignOutlinedButton}" 
+                                Command="{Binding ExportIdentityCommand}" />
+                        
+                        <Button Content="Reset All Data" Style="{StaticResource MaterialDesignFlatButton}" 
+                                Foreground="Red" 
+                                Command="{Binding ResetDataCommand}" 
+                                Margin="0,8,0,0" />
+                    </StackPanel>
+                </GroupBox>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Buttons -->
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button Content="Cancel" Style="{StaticResource MaterialDesignOutlinedButton}" 
+                    Command="{Binding CancelCommand}" Margin="0,0,8,0" />
+            <Button Content="Save" Style="{StaticResource MaterialDesignRaisedButton}" 
+                    Command="{Binding SaveCommand}" />
+        </StackPanel>
+    </Grid>
+</Window>

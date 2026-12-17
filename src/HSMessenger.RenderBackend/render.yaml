@@ -1,0 +1,32 @@
+# HS Messenger Render Backend Deployment Configuration
+# Deploy to Render.com
+
+services:
+  - type: web
+    name: hsmessenger-backend
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: LOG_LEVEL
+        value: info
+    healthCheckPath: /health
+    autoDeploy: true
+
+  - type: pserv
+    name: hsmessenger-db
+    plan: free
+    databaseName: hsmessenger
+    user: hsmessenger
+    postgresMajorVersion: 15
+
+databases:
+  - name: hsmessenger
+    databaseName: hsmessenger
+    user: hsmessenger
+    plan: free
