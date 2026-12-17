@@ -40,6 +40,7 @@ logs/
 # Render backend
 src/HSMessenger.RenderBackend/node_modules/
 src/HSMessenger.RenderBackend/dist/
+src/HSMessenger.RenderBackend/package-lock.json
 src/HSMessenger.RenderBackend/*.log
 src/HSMessenger.RenderBackend/npm-debug.log*
 
