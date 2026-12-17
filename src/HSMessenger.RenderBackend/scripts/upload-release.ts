@@ -7,7 +7,6 @@
 import fs from 'fs';
 import path from 'path';
 import FormData from 'form-data';
-import fetch from 'node-fetch';
 
 const PACKAGE_DIR = path.join(__dirname, '..', 'packages');
 const RELEASE_INFO_FILE = path.join(PACKAGE_DIR, 'release-info.json');
@@ -72,10 +71,10 @@ async function main() {
         'Authorization': `Bearer ${uploadToken}`,
         ...form.getHeaders()
       },
-      body: form
+      body: form.getBuffer()
     });
 
-    const result = await response.json();
+    const result = (await response.json()) as { error?: string; downloadUrl?: string };
 
     if (!response.ok) {
       throw new Error(result.error || `Upload failed: ${response.status}`);

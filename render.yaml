@@ -7,7 +7,7 @@ services:
     runtime: node
     plan: free
     rootDir: src/HSMessenger.RenderBackend
-    buildCommand: npm install --legacy-peer-deps && npm run build
+    buildCommand: npm install --include=dev --legacy-peer-deps && npm run build
     startCommand: npm start
     envVars:
       - key: NODE_ENV

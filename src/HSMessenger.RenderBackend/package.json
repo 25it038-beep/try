@@ -6,11 +6,11 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
-    "dev": "ts-node src/server.ts",
+    "dev": "tsx watch src/server.ts",
     "test": "jest",
-    "migrate": "ts-node src/database/migrate.ts",
-    "release:create": "ts-node scripts/create-release.ts",
-    "release:upload": "ts-node scripts/upload-release.ts",
+    "migrate": "tsx src/database/migrate.ts",
+    "release:create": "tsx scripts/create-release.ts",
+    "release:upload": "tsx scripts/upload-release.ts",
     "installer:copy": "copyfiles -u 1 scripts/Install-HSMessenger.ps1 dist/scripts/"
   },
   "keywords": [
@@ -23,25 +23,25 @@
   "author": "HS Messenger",
   "license": "MIT",
   "dependencies": {
-    "ws": "^8.14.2",
-    "pg": "^8.11.3",
-    "uuid": "^9.0.1",
-    "dotenv": "^16.3.1",
-    "winston": "^3.11.0",
-    "adm-zip": "^0.5.10"
-  },
-  "devDependencies": {
+    "@types/adm-zip": "^0.5.5",
     "@types/node": "^20.10.0",
-    "@types/ws": "^8.5.10",
     "@types/pg": "^8.10.9",
     "@types/uuid": "^9.0.7",
-    "@types/adm-zip": "^0.5.5",
+    "@types/ws": "^8.5.10",
+    "adm-zip": "^0.5.10",
+    "dotenv": "^16.3.1",
+    "form-data": "^4.0.0",
+    "pg": "^8.11.3",
+    "tsx": "^4.19.2",
     "typescript": "^5.3.2",
-    "ts-node": "^10.9.1",
-    "jest": "^29.7.0",
+    "uuid": "^9.0.1",
+    "winston": "^3.11.0",
+    "ws": "^8.14.2"
+  },
+  "devDependencies": {
     "@types/jest": "^29.5.11",
     "copyfiles": "^2.4.1",
-    "form-data": "^4.0.0",
-    "node-fetch": "^3.3.2"
+    "jest": "^29.7.0",
+    "ts-node": "^10.9.1"
   }
 }

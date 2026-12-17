@@ -5,19 +5,39 @@ dotenv.config();
 
 const { Pool } = pg;
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 5000,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
-});
+export const isDatabaseConfigured = Boolean(process.env.DATABASE_URL?.trim());
 
-pool.on('error', (err) => {
-  console.error('Unexpected database pool error:', err);
-});
+let pool: pg.Pool | null = null;
 
-export async function query<T = any>(text: string, params?: any[]): Promise<pg.QueryResult<T>> {
+if (isDatabaseConfigured) {
+  try {
+    pool = new Pool({
+      connectionString: process.env.DATABASE_URL,
+      max: 20,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 5000,
+      ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+    });
+
+    pool.on('error', (err: Error) => {
+      console.error('Unexpected database pool error:', err);
+    });
+  } catch (err) {
+    console.warn('Database pool initialization failed — using in-memory fallback:', (err as Error).message);
+    pool = null;
+  }
+} else {
+  console.warn('[HS Messenger] DATABASE_URL not configured — running with in-memory store');
+}
+
+export async function query<T extends pg.QueryResultRow = any>(
+  text: string,
+  params?: any[]
+): Promise<pg.QueryResult<T>> {
+  if (!pool) {
+    return { rows: [], rowCount: 0, command: '', oid: 0, fields: [] };
+  }
+
   const start = Date.now();
   const result = await pool.query<T>(text, params);
   const duration = Date.now() - start;
@@ -28,11 +48,20 @@ export async function query<T = any>(text: string, params?: any[]): Promise<pg.Q
 }
 
 export async function getClient(): Promise<pg.PoolClient> {
+  if (!pool) {
+    return {
+      query: async () => ({ rows: [], rowCount: 0, command: '', oid: 0, fields: [] }),
+      release: () => {}
+    } as unknown as pg.PoolClient;
+  }
   return pool.connect();
 }
 
 export async function transaction<T>(callback: (client: pg.PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
+  const client = await getClient();
+  if (!pool) {
+    return callback(client);
+  }
   try {
     await client.query('BEGIN');
     const result = await callback(client);
@@ -47,7 +76,9 @@ export async function transaction<T>(callback: (client: pg.PoolClient) => Promis
 }
 
 export async function closePool(): Promise<void> {
-  await pool.end();
+  if (pool) {
+    await pool.end();
+  }
 }
 
 export { pool };

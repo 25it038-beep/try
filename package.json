@@ -1,0 +1,14 @@
+{
+  "name": "hsmessenger-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "src/HSMessenger.RenderBackend"
+  ],
+  "scripts": {
+    "dev": "npm --prefix src/HSMessenger.RenderBackend run dev",
+    "build": "npm --prefix src/HSMessenger.RenderBackend run build",
+    "start": "npm --prefix src/HSMessenger.RenderBackend run start",
+    "lint": "npm --prefix src/HSMessenger.RenderBackend run build"
+  }
+}

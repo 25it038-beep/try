@@ -7,7 +7,7 @@ import winston from 'winston';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 
-import { query, closePool } from './database/pool.js';
+import { query, closePool, isDatabaseConfigured } from './database/pool.js';
 import {
   DeviceRepository,
   SessionRepository,
@@ -81,6 +81,20 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '', `http://localhost:${PORT}`);
 
   try {
+    // Root status
+    if (url.pathname === '/') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        service: 'HS Messenger Render Backend',
+        status: 'ok',
+        connections: connections.size,
+        timestamp: new Date().toISOString(),
+        version: process.env.APP_VERSION || '1.0.0',
+        endpoints: ['/health', '/api/version', '/api/releases/latest', '/install.ps1']
+      }));
+      return;
+    }
+
     // Health check
     if (url.pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -271,9 +285,12 @@ wss.on('connection', async (ws, req) => {
 
   logger.info('New WebSocket connection', { connectionId, ip });
 
-  ws.on('message', async (data, isBinary) => {
+  ws.on('message', async (data: WebSocket.RawData, isBinary: boolean) => {
     try {
-      await handleMessage(connectionId, ws, data, isBinary);
+      const buffer = Buffer.isBuffer(data)
+        ? data
+        : Buffer.concat(Array.isArray(data) ? data : [Buffer.from(data)]);
+      await handleMessage(connectionId, ws, buffer, isBinary);
     } catch (error) {
       logger.error('Message handling error', { connectionId, error: (error as Error).message });
       sendError(ws, 'INTERNAL_ERROR', 'Failed to process message');
@@ -602,6 +619,7 @@ async function handleFileOffer(connectionId: string, ws: WebSocket, message: any
     keyTag: Buffer.from(keyTag, 'base64'),
     status: 'pending',
     chunksTotal: 0,
+    chunksReceived: 0,
     expiresAt
   });
 
@@ -633,19 +651,21 @@ async function handleFileChunk(connectionId: string, ws: WebSocket, message: any
   const recipient = await deviceRepo.findByFingerprint(recipientFingerprint);
   if (!recipient) return;
 
-  // Store chunk
-  await query(
-    `INSERT INTO file_chunks (transfer_id, chunk_index, chunk_data, chunk_nonce, chunk_tag)
-     VALUES (
-       (SELECT id FROM file_transfers WHERE transfer_id = $1 AND recipient_id = $2),
-       $3, $4, $5, $6
-     )
-     ON CONFLICT (transfer_id, chunk_index) DO UPDATE SET
-       chunk_data = EXCLUDED.chunk_data,
-       chunk_nonce = EXCLUDED.chunk_nonce,
-       chunk_tag = EXCLUDED.chunk_tag`,
-    [transferId, recipient.id, chunkIndex, Buffer.from(chunkData, 'base64'), Buffer.from(chunkNonce, 'base64'), Buffer.from(chunkTag, 'base64')]
-  );
+  if (isDatabaseConfigured) {
+    // Store chunk
+    await query(
+      `INSERT INTO file_chunks (transfer_id, chunk_index, chunk_data, chunk_nonce, chunk_tag)
+       VALUES (
+         (SELECT id FROM file_transfers WHERE transfer_id = $1 AND recipient_id = $2),
+         $3, $4, $5, $6
+       )
+       ON CONFLICT (transfer_id, chunk_index) DO UPDATE SET
+         chunk_data = EXCLUDED.chunk_data,
+         chunk_nonce = EXCLUDED.chunk_nonce,
+         chunk_tag = EXCLUDED.chunk_tag`,
+      [transferId, recipient.id, chunkIndex, Buffer.from(chunkData, 'base64'), Buffer.from(chunkNonce, 'base64'), Buffer.from(chunkTag, 'base64')]
+    );
+  }
 
   // Update progress
   await fileTransferRepo.updateProgress(transferId, chunkIndex + 1);
@@ -691,6 +711,7 @@ async function handleVoiceOffer(connectionId: string, ws: WebSocket, message: an
     keyTag: Buffer.from(keyTag, 'base64'),
     status: 'pending',
     chunksTotal: 0,
+    chunksReceived: 0,
     expiresAt
   });
 
@@ -721,18 +742,20 @@ async function handleVoiceChunk(connectionId: string, ws: WebSocket, message: an
   const recipient = await deviceRepo.findByFingerprint(recipientFingerprint);
   if (!recipient) return;
 
-  await query(
-    `INSERT INTO voice_chunks (voice_message_id, chunk_index, chunk_data, chunk_nonce, chunk_tag)
-     VALUES (
-       (SELECT id FROM voice_messages WHERE message_id = $1 AND recipient_id = $2),
-       $3, $4, $5, $6
-     )
-     ON CONFLICT (voice_message_id, chunk_index) DO UPDATE SET
-       chunk_data = EXCLUDED.chunk_data,
-       chunk_nonce = EXCLUDED.chunk_nonce,
-       chunk_tag = EXCLUDED.chunk_tag`,
-    [messageId, recipient.id, chunkIndex, Buffer.from(chunkData, 'base64'), Buffer.from(chunkNonce, 'base64'), Buffer.from(chunkTag, 'base64')]
-  );
+  if (isDatabaseConfigured) {
+    await query(
+      `INSERT INTO voice_chunks (voice_message_id, chunk_index, chunk_data, chunk_nonce, chunk_tag)
+       VALUES (
+         (SELECT id FROM voice_messages WHERE message_id = $1 AND recipient_id = $2),
+         $3, $4, $5, $6
+       )
+       ON CONFLICT (voice_message_id, chunk_index) DO UPDATE SET
+         chunk_data = EXCLUDED.chunk_data,
+         chunk_nonce = EXCLUDED.chunk_nonce,
+         chunk_tag = EXCLUDED.chunk_tag`,
+      [messageId, recipient.id, chunkIndex, Buffer.from(chunkData, 'base64'), Buffer.from(chunkNonce, 'base64'), Buffer.from(chunkTag, 'base64')]
+    );
+  }
 
   await voiceMessageRepo.updateProgress(messageId, chunkIndex + 1);
 
@@ -908,14 +931,15 @@ process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
 
 // Start server
-server.listen(PORT, () => {
-  logger.info(`HS Messenger Render Backend started on port ${PORT}`);
-  logger.info(`HTTP API available at http://localhost:${PORT}`);
-  logger.info(`WebSocket available at ws://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  logger.info(`HS Messenger Render Backend started on 0.0.0.0:${PORT}`);
+  logger.info(`HTTP API available at http://0.0.0.0:${PORT}`);
+  logger.info(`WebSocket available at ws://0.0.0.0:${PORT}`);
 });
 
 // Run cleanup periodically
 setInterval(async () => {
+  if (!isDatabaseConfigured) return;
   try {
     await query('SELECT clean_expired_data()');
   } catch (error) {
