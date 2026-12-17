@@ -7,13 +7,9 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import crypto from 'crypto';
 import { execSync } from 'child_process';
 import AdmZip from 'adm-zip';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const ROOT_DIR = path.join(__dirname, '..', '..', '..');
 const CLIENT_DIR = path.join(ROOT_DIR, 'src', 'HSMessenger.Client');

@@ -6,12 +6,8 @@
 
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import FormData from 'form-data';
 import fetch from 'node-fetch';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 const PACKAGE_DIR = path.join(__dirname, '..', 'packages');
 const RELEASE_INFO_FILE = path.join(PACKAGE_DIR, 'release-info.json');
