@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using HSMessenger.Shared.Crypto;
 using HSMessenger.Shared.Protocol;
@@ -101,15 +102,19 @@ public sealed class Session : IDisposable
 
         _sharedSecret = _localEphemeral.DeriveSharedSecret(_remoteEphemeral.PublicKey);
 
-        var salt = CryptoConstants.HKDF_SALT_SIZE > 0 ? new byte[CryptoConstants.HKDF_SALT_SIZE] : Array.Empty<byte>();
-        RandomNumberGenerator.Fill(salt);
+        // Deterministic shared HKDF salt derived from both ephemeral public keys (lexicographically ordered)
+        var localPub = _localEphemeral.PublicKey;
+        var remotePub = _remoteEphemeral.PublicKey;
+        var cmp = localPub.AsSpan().SequenceCompareTo(remotePub.AsSpan());
+        var saltInput = cmp <= 0 ? CombineKeys(localPub, remotePub) : CombineKeys(remotePub, localPub);
+        var salt = SHA256.HashData(saltInput);
 
-        // Derive separate keys for each direction
-        var sendInfo = Combine(CryptoConstants.HKDF_INFO_MESSAGE, BitConverter.GetBytes(0));
-        var receiveInfo = Combine(CryptoConstants.HKDF_INFO_MESSAGE, BitConverter.GetBytes(1));
+        // Derive separate directional keys (initiator send=0/recv=1, responder send=1/recv=0)
+        var info0 = Combine(CryptoConstants.HKDF_INFO_MESSAGE, BitConverter.GetBytes(0));
+        var info1 = Combine(CryptoConstants.HKDF_INFO_MESSAGE, BitConverter.GetBytes(1));
 
-        _encryptionKey = KeyPair.DeriveKey(_sharedSecret, salt, sendInfo);
-        _decryptionKey = KeyPair.DeriveKey(_sharedSecret, salt, receiveInfo);
+        _encryptionKey = KeyPair.DeriveKey(_sharedSecret, salt, IsInitiator ? info0 : info1);
+        _decryptionKey = KeyPair.DeriveKey(_sharedSecret, salt, IsInitiator ? info1 : info0);
     }
 
     /// <summary>

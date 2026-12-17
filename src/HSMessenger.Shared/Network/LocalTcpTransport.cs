@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;
 using HSMessenger.Shared.Protocol;
@@ -10,7 +11,7 @@ namespace HSMessenger.Shared.Network;
 /// </summary>
 public sealed class LocalTcpTransport : INetworkTransport
 {
-    private readonly int _port;
+    private int _port;
     private TcpListener? _listener;
     private TcpClient? _client;
     private NetworkStream? _stream;
@@ -22,6 +23,7 @@ public sealed class LocalTcpTransport : INetworkTransport
 
     public TransportType TransportType => TransportType.LocalTcp;
     public bool IsConnected => _client?.Connected == true && _stream != null;
+    public int ListeningPort => _port;
     public string LocalEndpoint => _listener != null ? $"0.0.0.0:{_port}" : "disconnected";
     public string? RemoteEndpoint => _client?.Client.RemoteEndPoint?.ToString();
 
@@ -134,8 +136,6 @@ public sealed class LocalTcpTransport : INetworkTransport
                     frameBuffer.Position = 0;
                     var headerBytes = new byte[ProtocolFrame.HEADER_SIZE];
                     frameBuffer.Read(headerBytes, 0, ProtocolFrame.HEADER_SIZE);
-
-                    var frame = ProtocolFrame.FromBytes(headerBytes.Concat(new byte[0]).ToArray()); // This won't work for partial frames
                     frameBuffer.Position = 0;
 
                     // We need to read the full frame

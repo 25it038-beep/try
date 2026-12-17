@@ -111,10 +111,14 @@ jobs:
       - name: Build .NET Client
         run: |
           dotnet restore HSMessenger.sln
-          dotnet publish src/HSMessenger.Client/HSMessenger.Client.csproj -c Release -r win-x64 --self-contained false -o build/output/HSMessenger -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }}
+          dotnet publish src/HSMessenger.Client/HSMessenger.Client.csproj -c Release -r win-x64 --self-contained false -o build/output/HSMessenger -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }} -p:FileVersion=${{ steps.version.outputs.version }}
 
       - name: Create Release Package
         working-directory: src/HSMessenger.RenderBackend
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+          RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
+          RENDER_BACKEND_URL: ${{ env.RENDER_BACKEND_URL }}
         run: |
           npm ci
           npm run release:create
@@ -169,43 +173,23 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: release-package
-          path: packages
+          path: src/HSMessenger.RenderBackend/packages
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: src/HSMessenger.RenderBackend/package-lock.json
 
       - name: Upload to Render Backend
-        working-directory: packages
-        run: |
-          npm pack --dry-run 2>/dev/null || true
-          npx ts-node -e "
-            const fs = require('fs');
-            const FormData = require('form-data');
-            const fetch = require('node-fetch').default;
-            
-            const releaseInfo = JSON.parse(fs.readFileSync('release-info.json', 'utf-8'));
-            const packageBuffer = fs.readFileSync(releaseInfo.localPath.replace(/^.*packages[\\\/]/, ''));
-            const packageBase64 = packageBuffer.toString('base64');
-            
-            const form = new FormData();
-            form.append('version', releaseInfo.version);
-            form.append('sha256', releaseInfo.sha256);
-            form.append('package', packageBase64);
-            
-            fetch('${{ env.RENDER_BACKEND_URL }}/api/releases/upload', {
-              method: 'POST',
-              headers: {
-                'Authorization': 'Bearer ${{ secrets.RELEASE_UPLOAD_TOKEN }}',
-                ...form.getHeaders()
-              },
-              body: form
-            }).then(r => r.json()).then(console.log).catch(console.error);
-          "
+        working-directory: src/HSMessenger.RenderBackend
         env:
           RENDER_BACKEND_URL: ${{ env.RENDER_BACKEND_URL }}
-          RELEASE_UPLOAD_TOKEN: ${{ env.RELEASE_UPLOAD_TOKEN }}
+          RELEASE_UPLOAD_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN }}
+        run: |
+          npm ci
+          npm run release:upload
 
   # ==================== NOTIFY ====================
   notify:

@@ -19,8 +19,28 @@ public partial class App : Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Contains("--version", StringComparer.OrdinalIgnoreCase))
+        {
+            var ver = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
+            Console.WriteLine(ver);
+            Shutdown(0);
+            return;
+        }
+
         _host = CreateHostBuilder().Build();
         await _host.StartAsync();
+
+        if (e.Args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase))
+        {
+            _ = _host.Services.GetRequiredService<IdentityStore>();
+            _ = _host.Services.GetRequiredService<MessageStore>();
+            _ = _host.Services.GetRequiredService<SessionManager>();
+            await _host.StopAsync();
+            _host.Dispose();
+            _host = null;
+            Shutdown(0);
+            return;
+        }
 
         var mainWindow = _host.Services.GetRequiredService<MainWindow>();
         mainWindow.Show();

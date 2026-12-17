@@ -51,6 +51,22 @@ if (Test-Path $installerSource) {
 }
 Write-Host "✓ Module installed to $moduleDest" -ForegroundColor Green
 
+$userModulesRoot = (Join-Path $env:USERPROFILE "Documents\PowerShell\Modules").TrimEnd('\', '/')
+if (-not $InstallModule) {
+    $sep = [System.IO.Path]::PathSeparator
+    $entries = @($env:PSModulePath -split [regex]::Escape($sep) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if (($entries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -eq 0) {
+        $env:PSModulePath = "$userModulesRoot$sep$($env:PSModulePath)"
+        $userPersisted = [Environment]::GetEnvironmentVariable('PSModulePath', 'User')
+        $userEntries = if ([string]::IsNullOrWhiteSpace($userPersisted)) { @() } else { @($userPersisted -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }) }
+        if (($userEntries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -eq 0) {
+            $newVal = if ($userEntries.Count -eq 0) { $userModulesRoot } else { "$userModulesRoot;$($userEntries -join ';')" }
+            [Environment]::SetEnvironmentVariable('PSModulePath', $newVal, 'User')
+        }
+        Write-Host "✓ Added '$userModulesRoot' to PSModulePath" -ForegroundColor Green
+    }
+}
+
 Import-Module (Join-Path $moduleDest "HSMessenger.psd1") -Force -Global
 Register-HSCommand -Force:$Force
 
@@ -58,7 +74,9 @@ Write-Host "`n📋 Next steps:" -ForegroundColor Cyan
 Write-Host "  1. Open a new PowerShell 7 terminal (or run: . `$PROFILE.CurrentUserAllHosts)" -ForegroundColor Gray
 Write-Host "  2. Install & launch: hs go" -ForegroundColor Gray
 Write-Host "`nAvailable commands:" -ForegroundColor Cyan
+Write-Host "  hs            - Show command usage" -ForegroundColor Gray
 Write-Host "  hs go         - Install if needed and launch HS Messenger" -ForegroundColor Gray
 Write-Host "  hs update     - Check for and install the latest verified release" -ForegroundColor Gray
+Write-Host "  hs repair     - Verify and repair binary, config, module, and shortcuts" -ForegroundColor Gray
 Write-Host "  hs status     - Show installation, version, and backend connectivity" -ForegroundColor Gray
 Write-Host "  hs uninstall  - Safely uninstall HS Messenger" -ForegroundColor Gray

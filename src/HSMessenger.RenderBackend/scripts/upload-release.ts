@@ -18,6 +18,8 @@ interface ReleaseInfo {
   downloadUrl: string;
   localPath: string;
   uploadedAt: string;
+  signature?: string;
+  signatureAlgorithm?: string;
 }
 
 async function main() {
@@ -62,6 +64,10 @@ async function main() {
     const form = new FormData();
     form.append('version', releaseInfo.version);
     form.append('sha256', releaseInfo.sha256);
+    if (releaseInfo.signature) {
+      form.append('signature', releaseInfo.signature);
+      form.append('signatureAlgorithm', releaseInfo.signatureAlgorithm || 'RSA-SHA256');
+    }
     form.append('package', packageBase64);
 
     // Upload

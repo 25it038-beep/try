@@ -33,7 +33,7 @@ HS Messenger consists of three components:
 3. **Configure Web Service:**
    - Name: `hsmessenger-backend`
    - Runtime: `Node`
-   - Build Command: `npm ci && npm run build`
+   - Build Command: `npm install --include=dev --legacy-peer-deps && npm run build`
    - Start Command: `npm start`
    - Plan: `Free` (or paid for production)
 
@@ -55,7 +55,15 @@ In the Web Service settings, add these environment variables:
 | `PORT` | `3000` | Server port |
 | `LOG_LEVEL` | `info` | Logging level |
 | `RELEASE_UPLOAD_TOKEN` | `your-secure-random-token` | Secret for CI/CD uploads |
+| `RELEASE_SIGNING_PRIVATE_KEY` | `-----BEGIN PRIVATE KEY-----...` | RSA-2048 private key PEM for signing `/api/releases/latest` |
 | `APP_VERSION` | `1.0.0` | Application version |
+
+**Generate an RSA-2048 release signing keypair:**
+```bash
+cd src/HSMessenger.RenderBackend
+npx tsx scripts/generate-signing-keys.ts
+```
+Keep the **PRIVATE KEY** secret (set `RELEASE_SIGNING_PRIVATE_KEY` on Render and GitHub Secrets). Embed the **PUBLIC KEY** into `$TrustedReleasePublicKeyPem` inside `scripts/hs-command/Install-HSMessenger.ps1` and `scripts/hs-command/hs.psm1` (or distribute via `$env:HS_RELEASE_PUBLIC_KEY_PEM`).
 
 **Generate a secure upload token:**
 ```powershell
@@ -104,6 +112,7 @@ The GitHub Actions workflow (`.github/workflows/ci-cd.yml`) handles:
 |--------|-------------|
 | `RENDER_BACKEND_URL` | `https://try-ea2y.onrender.com` |
 | `RELEASE_UPLOAD_TOKEN` | Same as Render env var |
+| `RELEASE_SIGNING_PRIVATE_KEY` | RSA-2048 private key PEM for signing releases |
 | `RENDER_SERVICE_ID` | From Render service settings |
 | `RENDER_API_KEY` | From Render account settings |
 
@@ -135,12 +144,13 @@ irm https://try-ea2y.onrender.com/install.ps1 | iex
 
 This:
 1. Verifies PowerShell 7+, Windows 10/11 (x64), and backend `/health`
-2. Downloads the latest verified package to `%LOCALAPPDATA%\HS-Messenger-Cache`
-3. Verifies the SHA-256 checksum and ZIP integrity before extraction
-4. Atomically installs to `%LOCALAPPDATA%\HSMessenger`
-5. Creates Start Menu & Desktop shortcuts and preserves/creates `%APPDATA%\HSMessenger\config.json`
-6. Registers the persistent `hs` command in `$PROFILE.CurrentUserAllHosts`
-7. Launches the application (and displays `hs go` for future launches)
+2. Validates every HTTP redirect against trusted HTTPS hosts (`AllowAutoRedirect = $false`)
+3. Verifies RSA-SHA256 manifest signature, exact byte size, and SHA-256 checksum
+4. Downloads/reuses the verified package in `%LOCALAPPDATA%\HS-Messenger-Cache`
+5. Validates ZIP safety (path traversal, entry/size/compression-ratio limits, duplicates), PE header, version, and `--smoke-test` in staging before atomic swap with automatic rollback
+6. Creates Start Menu & Desktop shortcuts and preserves/creates `%APPDATA%\HSMessenger\config.json`
+7. Extracts the bundled PowerShell module, registers `$env:PSModulePath`, and persists `hs` in `$PROFILE.CurrentUserAllHosts`
+8. Launches the application (and displays `hs go` for future launches)
 
 ### 3.2 Persistent `hs` Command (For Developers/Power Users)
 
@@ -149,10 +159,12 @@ This:
 .\scripts\Register-HSCommand.ps1
 
 # Then anytime:
+hs           # Show usage and commands
 hs go        # Install or launch
-hs update    # Update to latest
-hs status    # Check network/identity status
-hs uninstall # Remove completely
+hs update    # Check for and install latest verified release
+hs repair    # Verify and repair binary, config, module, and shortcuts
+hs status    # Check network/identity/PSModulePath status
+hs uninstall # Remove completely (supports -KeepUserData)
 ```
 
 ---

@@ -119,6 +119,12 @@ function Create-LocalPackage {
     
     # Copy published files
     Copy-Item -Path "$publishDir\*" -Destination $packageDir -Recurse -Force
+
+    # Bundle PowerShell 7 hs module files inside package
+    $psBundleDir = Join-Path $packageDir "powershell"
+    New-Item -ItemType Directory -Path $psBundleDir -Force | Out-Null
+    Copy-Item -Path "$RootDir\scripts\hs-command\hs.psm1" -Destination (Join-Path $psBundleDir "hs.psm1") -Force
+    Copy-Item -Path "$RootDir\scripts\hs-command\HSMessenger.psd1" -Destination (Join-Path $psBundleDir "HSMessenger.psd1") -Force
     
     # Copy Render backend dist
     $backendDist = "$RootDir\src\HSMessenger.RenderBackend\dist"

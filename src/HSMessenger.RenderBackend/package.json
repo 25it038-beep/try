@@ -7,7 +7,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
-    "test": "jest",
+    "test": "tsx --test src/server.test.ts",
     "migrate": "tsx src/database/migrate.ts",
     "release:create": "tsx scripts/create-release.ts",
     "release:upload": "tsx scripts/upload-release.ts",

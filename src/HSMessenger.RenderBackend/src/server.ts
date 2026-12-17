@@ -7,6 +7,8 @@ import winston from 'winston';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 
+import AdmZip from 'adm-zip';
+
 import { query, closePool, isDatabaseConfigured } from './database/pool.js';
 import {
   DeviceRepository,
@@ -24,7 +26,7 @@ dotenv.config();
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HEARTBEAT_INTERVAL = parseInt(process.env.WS_HEARTBEAT_INTERVAL || '30000', 10);
 const MAX_MESSAGE_SIZE = parseInt(process.env.WS_MAX_MESSAGE_SIZE || '1048576', 10);
-const PACKAGE_DIR = path.join(__dirname, '..', 'packages');
+const PACKAGE_DIR = path.resolve(process.env.PACKAGE_DIR || path.join(__dirname, '..', 'packages'));
 const INSTALLER_SCRIPT = resolveAssetPath(
   path.join(__dirname, '..', 'scripts', 'Install-HSMessenger.ps1'),
   path.join(__dirname, '..', '..', '..', 'scripts', 'hs-command', 'Install-HSMessenger.ps1')
@@ -40,6 +42,12 @@ const HS_MANIFEST_FILE = resolveAssetPath(
 
 function resolveAssetPath(primary: string, fallback: string): string {
   return fs.existsSync(primary) ? primary : fallback;
+}
+
+function computeFileSha256(filePath: string): string | null {
+  if (!fs.existsSync(filePath)) return null;
+  const data = fs.readFileSync(filePath);
+  return crypto.createHash('sha256').update(data).digest('hex').toLowerCase();
 }
 
 // Logger
@@ -93,7 +101,8 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const url = new URL(req.url || '', `http://localhost:${PORT}`);
+  const hostHeader = req.headers.host || `localhost:${PORT}`;
+  const url = new URL(req.url || '/', `http://${hostHeader}`);
 
   try {
     // Root status
@@ -251,6 +260,12 @@ interface StoredReleaseInfo {
   downloadUrl: string;
   localPath?: string;
   uploadedAt: string;
+  signature?: string;
+  signatureAlgorithm?: string;
+  moduleFiles?: {
+    'hs.psm1'?: string;
+    'HSMessenger.psd1'?: string;
+  };
 }
 
 let cachedGithubRelease: { fetchedAt: number; info: StoredReleaseInfo | null } | null = null;
@@ -260,8 +275,9 @@ function getPublicBaseUrl(req: http.IncomingMessage): string {
     return process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, '');
   }
   const host = req.headers.host;
-  if (host && !host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
-    const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || 'https';
+  if (host) {
+    const isLoopback = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+    const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || (isLoopback ? 'http' : 'https');
     return `${proto}://${host}`;
   }
   return 'https://try-ea2y.onrender.com';
@@ -361,9 +377,15 @@ async function getPublicReleaseInfo(req: http.IncomingMessage) {
   }
 
   const baseUrl = getPublicBaseUrl(req);
-  const downloadUrl = raw.downloadUrl.startsWith('https://')
+  const downloadUrl = raw.downloadUrl.startsWith('https://') || raw.downloadUrl.startsWith('http://')
     ? raw.downloadUrl
     : `${baseUrl}${raw.downloadUrl.startsWith('/') ? '' : '/'}${raw.downloadUrl}`;
+
+  const moduleFiles: Record<string, string> = {};
+  const psm1Sha = raw.moduleFiles?.['hs.psm1'] || computeFileSha256(HS_MODULE_SCRIPT);
+  const psd1Sha = raw.moduleFiles?.['HSMessenger.psd1'] || computeFileSha256(HS_MANIFEST_FILE);
+  if (psm1Sha) moduleFiles['hs.psm1'] = psm1Sha;
+  if (psd1Sha) moduleFiles['HSMessenger.psd1'] = psd1Sha;
 
   const payload: Record<string, any> = {
     manifestVersion: 1,
@@ -371,7 +393,8 @@ async function getPublicReleaseInfo(req: http.IncomingMessage) {
     downloadUrl,
     sha256: raw.sha256.toLowerCase(),
     sizeBytes: raw.sizeBytes,
-    uploadedAt: raw.uploadedAt
+    uploadedAt: raw.uploadedAt,
+    moduleFiles
   };
 
   const privateKeyPem = process.env.RELEASE_SIGNING_PRIVATE_KEY;
@@ -384,6 +407,9 @@ async function getPublicReleaseInfo(req: http.IncomingMessage) {
     } catch (err) {
       logger.warn('Failed to sign release manifest', { error: (err as Error).message });
     }
+  } else if (raw.signature) {
+    payload.signature = raw.signature;
+    payload.signatureAlgorithm = raw.signatureAlgorithm || 'RSA-SHA256';
   }
 
   return payload;
@@ -410,6 +436,8 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
 
   let version = '';
   let sha256 = '';
+  let signature = '';
+  let signatureAlgorithm = '';
   let packageBuffer: Buffer | null = null;
 
   for (const part of parts) {
@@ -417,6 +445,10 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
       version = part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '';
     } else if (part.includes('name="sha256"')) {
       sha256 = (part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '').toLowerCase();
+    } else if (part.includes('name="signature"')) {
+      signature = part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '';
+    } else if (part.includes('name="signatureAlgorithm"')) {
+      signatureAlgorithm = part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '';
     } else if (part.includes('name="package"')) {
       const contentStart = part.indexOf('\r\n\r\n') + 4;
       const contentEnd = part.lastIndexOf('\r\n');
@@ -453,6 +485,38 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
     return;
   }
 
+  // Verify ZIP archive structure and guard against path traversal / empty packages
+  try {
+    const zip = new AdmZip(packageBuffer);
+    const entries = zip.getEntries();
+    if (entries.length === 0 || entries.length > 500) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Invalid ZIP entry count' }));
+      return;
+    }
+    let hasExe = false;
+    for (const entry of entries) {
+      const entryName = entry.entryName.replace(/\\/g, '/');
+      if (entryName.startsWith('/') || /^[a-zA-Z]:/.test(entryName) || entryName.split('/').includes('..')) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `Unsafe ZIP entry path: ${entry.entryName}` }));
+        return;
+      }
+      if (entryName.toLowerCase() === 'hsmessenger.exe') {
+        hasExe = true;
+      }
+    }
+    if (!hasExe) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'ZIP package must contain HSMessenger.exe' }));
+      return;
+    }
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Uploaded package is not a valid ZIP archive' }));
+    return;
+  }
+
   // Save package
   const fileName = `HSMessenger-${version}.zip`;
   const filePath = path.join(PACKAGE_DIR, fileName);
@@ -465,7 +529,8 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
     sizeBytes: packageBuffer.length,
     downloadUrl: `/api/releases/download`,
     localPath: filePath,
-    uploadedAt: new Date().toISOString()
+    uploadedAt: new Date().toISOString(),
+    ...(signature ? { signature, signatureAlgorithm: signatureAlgorithm || 'RSA-SHA256' } : {})
   };
   fs.writeFileSync(RELEASE_INFO_FILE, JSON.stringify(releaseInfo, null, 2));
   cachedGithubRelease = null;
@@ -511,7 +576,7 @@ wss.on('connection', async (ws, req) => {
 });
 
 // Start heartbeat
-setInterval(() => {
+const heartbeatTimer = setInterval(() => {
   const now = Date.now();
   for (const [connectionId, conn] of connections) {
     if (now - conn.lastPing > HEARTBEAT_INTERVAL * 2) {
@@ -523,6 +588,7 @@ setInterval(() => {
     }
   }
 }, HEARTBEAT_INTERVAL);
+heartbeatTimer.unref();
 
 async function handleMessage(connectionId: string, ws: WebSocket, data: Buffer, isBinary: boolean) {
   const conn = connections.get(connectionId);
@@ -1115,30 +1181,33 @@ function sendError(ws: WebSocket, code: string, message: string) {
 }
 
 // Graceful shutdown
-async function shutdown() {
-  logger.info('Shutting down...');
-
-  for (const [connectionId, conn] of connections) {
+async function closeServer() {
+  clearInterval(heartbeatTimer);
+  clearInterval(cleanupTimer);
+  for (const [, conn] of connections) {
     conn.ws.close(1001, 'Server shutting down');
   }
-
+  connections.clear();
   await closePool();
-  server.close();
+  await new Promise<void>((resolve) => {
+    wss.close(() => {
+      if (server.listening) {
+        server.close(() => resolve());
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+async function shutdown() {
+  logger.info('Shutting down...');
+  await closeServer();
   process.exit(0);
 }
 
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
-
-// Start server
-server.listen(PORT, '0.0.0.0', () => {
-  logger.info(`HS Messenger Render Backend started on 0.0.0.0:${PORT}`);
-  logger.info(`HTTP API available at http://0.0.0.0:${PORT}`);
-  logger.info(`WebSocket available at ws://0.0.0.0:${PORT}`);
-});
-
 // Run cleanup periodically
-setInterval(async () => {
+const cleanupTimer = setInterval(async () => {
   if (!isDatabaseConfigured) return;
   try {
     await query('SELECT clean_expired_data()');
@@ -1146,3 +1215,17 @@ setInterval(async () => {
     logger.error('Cleanup error', { error: (error as Error).message });
   }
 }, 60 * 60 * 1000); // Every hour
+cleanupTimer.unref();
+
+export { server, wss, connections, closeServer };
+
+if (require.main === module && process.env.HS_DISABLE_AUTO_START !== '1') {
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+
+  server.listen(PORT, '0.0.0.0', () => {
+    logger.info(`HS Messenger Render Backend started on 0.0.0.0:${PORT}`);
+    logger.info(`HTTP API available at http://0.0.0.0:${PORT}`);
+    logger.info(`WebSocket available at ws://0.0.0.0:${PORT}`);
+  });
+}

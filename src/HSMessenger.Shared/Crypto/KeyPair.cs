@@ -13,12 +13,12 @@ public sealed class KeyPair : IDisposable
     /// <summary>
     /// Gets the public key as raw bytes (uncompressed X9.62 format: 0x04 || X || Y, 65 bytes).
     /// </summary>
-    public byte[] PublicKey { get; }
+    public byte[] PublicKey { get; private set; }
 
     /// <summary>
     /// Gets the fingerprint (SHA-256 of public key) as hex string.
     /// </summary>
-    public string Fingerprint { get; }
+    public string Fingerprint { get; private set; }
 
     /// <summary>
     /// Creates a new random key pair.
@@ -137,13 +137,9 @@ public sealed class KeyPair : IDisposable
     /// </summary>
     public bool VerifySignature(byte[] data, byte[] signature)
     {
-        if (_privateKey == null)
-        {
-            using var verifyKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-            verifyKey.ImportSubjectPublicKeyInfo(PublicKey, out _);
-            return verifyKey.VerifyData(data, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
-        }
-        return _privateKey.VerifyData(data, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        ecdsa.ImportSubjectPublicKeyInfo(PublicKey, out _);
+        return ecdsa.VerifyData(data, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
     }
 
     /// <summary>
@@ -153,7 +149,9 @@ public sealed class KeyPair : IDisposable
     {
         if (_privateKey == null)
             throw new InvalidOperationException("Private key not available for signing");
-        return _privateKey.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+        var ecParams = _privateKey.ExportParameters(true);
+        using var ecdsa = ECDsa.Create(ecParams);
+        return ecdsa.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
     }
 
     public void Dispose()

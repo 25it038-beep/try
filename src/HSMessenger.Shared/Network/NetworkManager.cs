@@ -40,19 +40,15 @@ public sealed class NetworkManager : IDisposable, IAsyncDisposable
 
         var localIdentity = _identityStore.LocalIdentity;
         _localTransport = new LocalTcpTransport(0); // Auto-assign port
+        _localTransport.StartAsync().GetAwaiter().GetResult();
+
         _localDiscovery = new LocalDiscovery(
-            _localTransport.IsConnected ? ((IPEndPoint)_localTransport.LocalEndpoint.Split(':').Last()).Port : 0,
+            _localTransport.ListeningPort,
             localIdentity.DisplayName,
             localIdentity.DeviceType,
             localIdentity.PermanentFingerprint,
             localIdentity.IsTemporary);
-
-        // Start local transport first to get the port
-        _localTransport.StartAsync().Wait();
-        var localPort = ((IPEndPoint)_localTransport.LocalEndpoint.Split(':').Last()).Port; // This needs fixing
-
-        // Recreate discovery with correct port
-        // Actually, let's fix the LocalTcpTransport to expose the port properly
+        _localDiscovery.Start();
 
         if (!string.IsNullOrEmpty(renderServerUrl))
         {
@@ -520,13 +516,34 @@ public sealed class NetworkManager : IDisposable, IAsyncDisposable
     }
 
     /// <summary>
-    /// Connects to Render backend.
+    /// Connects to Render backend with retry backoff.
     /// </summary>
     public async Task ConnectToRenderAsync(CancellationToken ct = default)
     {
-        if (_renderTransport != null)
+        if (_renderTransport == null)
+            return;
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, ct);
+        var delayMs = 2000;
+        while (!linked.Token.IsCancellationRequested)
         {
-            await _renderTransport.StartAsync(ct);
+            try
+            {
+                if (!_renderTransport.IsConnected)
+                {
+                    await _renderTransport.StartAsync(linked.Token);
+                }
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                try { await Task.Delay(delayMs, linked.Token); } catch { return; }
+                delayMs = Math.Min(delayMs * 2, 30000);
+            }
         }
     }
 
