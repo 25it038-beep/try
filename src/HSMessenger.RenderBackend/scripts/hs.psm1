@@ -1085,7 +1085,7 @@ function Get-HSStatus {
     }
 
     $userModRoot = (Get-HSUserModulesRoot).TrimEnd('\', '/')
-    $modInPath = ($env:PSModulePath -split [System.IO.Path]::PathSeparator | Where-Object { $_.TrimEnd('\', '/') -ieq $userModRoot }).Count -gt 0
+    $modInPath = @($env:PSModulePath -split [System.IO.Path]::PathSeparator | Where-Object { $_.TrimEnd('\', '/') -ieq $userModRoot }).Count -gt 0
     Write-Host "  PSModulePath: $(if ($modInPath) { '✓ Registered' } else { '⚠ Missing user Modules directory (run: hs repair)' })" -ForegroundColor $(if ($modInPath) { 'Green' } else { 'Yellow' })
 
     $dotnet8Ver = Test-HSDotNet8DesktopRuntime
@@ -1180,7 +1180,7 @@ function Ensure-HSModulePath {
     $userModulesRoot = (Get-HSUserModulesRoot).TrimEnd('\', '/')
     $sep = [System.IO.Path]::PathSeparator
     $entries = @($env:PSModulePath -split [regex]::Escape($sep) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    $alreadyPresent = ($entries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -gt 0
+    $alreadyPresent = @($entries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -gt 0
 
     if (-not $alreadyPresent) {
         $env:PSModulePath = "$userModulesRoot$sep$($env:PSModulePath)"
@@ -1190,7 +1190,7 @@ function Ensure-HSModulePath {
             if (-not [string]::IsNullOrWhiteSpace($userPersisted)) {
                 $userEntries = @($userPersisted -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
             }
-            if (($userEntries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -eq 0) {
+            if (@($userEntries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -eq 0) {
                 $newUserVal = if ($userEntries.Count -eq 0) { $userModulesRoot } else { "$userModulesRoot;$($userEntries -join ';')" }
                 [Environment]::SetEnvironmentVariable('PSModulePath', $newUserVal, 'User')
             }

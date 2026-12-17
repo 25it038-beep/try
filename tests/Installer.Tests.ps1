@@ -364,6 +364,13 @@ Describe "HS Messenger Zero-Config Installer & CLI Tests (Windows 10/11 PowerShe
         InModuleScope HSMessenger {
             Test-HSDotNet8DesktopRuntime | Should -Be "8.0.15"
         }
+
+        # Verify Add-UserPathEntry & Ensure-PSModulePath under StrictMode when directory appears 0 or 1 times
+        Set-StrictMode -Version Latest
+        $testBinDir = Join-Path $script:TestRoot "strict-path-test"
+        $env:PATH = "$testBinDir;C:\Windows\System32"
+        { Add-UserPathEntry -Directory $testBinDir } | Should -Not -Throw
+        { Ensure-PSModulePath } | Should -Not -Throw
     }
 
     It "13. Retries interrupted downloads and rejects SHA-256 checksum mismatches" {

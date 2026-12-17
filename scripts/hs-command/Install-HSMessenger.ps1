@@ -142,14 +142,14 @@ function Add-UserPathEntry {
     if (-not [string]::IsNullOrWhiteSpace($currentUserPath)) {
         $entries = @($currentUserPath -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
-    $alreadyInUser = ($entries | Where-Object { $_.TrimEnd('\') -ieq $normalized }).Count -gt 0
+    $alreadyInUser = @($entries | Where-Object { $_.TrimEnd('\') -ieq $normalized }).Count -gt 0
     if (-not $alreadyInUser) {
         $newUserPath = if ($entries.Count -eq 0) { $Directory } else { "$Directory;$($entries -join ';')" }
         [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
     }
 
     $procEntries = @($env:PATH -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if (($procEntries | Where-Object { $_.TrimEnd('\') -ieq $normalized }).Count -eq 0) {
+    if (@($procEntries | Where-Object { $_.TrimEnd('\') -ieq $normalized }).Count -eq 0) {
         $env:PATH = "$Directory;$($env:PATH)"
     }
 }
@@ -1252,7 +1252,7 @@ function Ensure-PSModulePath {
     $userModulesRoot = (Get-UserModulesRoot).TrimEnd('\', '/')
     $sep = [System.IO.Path]::PathSeparator
     $entries = @($env:PSModulePath -split [regex]::Escape($sep) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    $alreadyPresent = ($entries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -gt 0
+    $alreadyPresent = @($entries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -gt 0
 
     if (-not $alreadyPresent) {
         $env:PSModulePath = "$userModulesRoot$sep$($env:PSModulePath)"
@@ -1261,7 +1261,7 @@ function Ensure-PSModulePath {
         if (-not [string]::IsNullOrWhiteSpace($userPersisted)) {
             $userEntries = @($userPersisted -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
         }
-        if (($userEntries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -eq 0) {
+        if (@($userEntries | Where-Object { $_.TrimEnd('\', '/') -ieq $userModulesRoot }).Count -eq 0) {
             $newUserVal = if ($userEntries.Count -eq 0) { $userModulesRoot } else { "$userModulesRoot;$($userEntries -join ';')" }
             [Environment]::SetEnvironmentVariable('PSModulePath', $newUserVal, 'User')
         }

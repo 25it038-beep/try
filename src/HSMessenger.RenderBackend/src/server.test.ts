@@ -166,9 +166,6 @@ test('HTTP endpoints: root metadata, health, version, scripts, and empty release
   assert.doesNotMatch(installScript, /[^\x00-\x7F]/);
   // Must NOT contain PowerShell 7-only integer 'L' suffixes (e.g. 524288000L) that fail PS 5.1 parser
   assert.doesNotMatch(installScript, /\b\d+L\b/);
-  // Must NOT install unrelated dependencies
-  assert.doesNotMatch(installScript, /WebView2|vc_redist|vcredist/i);
-
   const moduleRes = await fetch(`${baseUrl}/hs.psm1`);
   assert.equal(moduleRes.status, 200);
   assert.match(moduleRes.headers.get('content-type') || '', /charset=utf-8/i);
@@ -180,6 +177,17 @@ test('HTTP endpoints: root metadata, health, version, scripts, and empty release
   assert.match(moduleScript, /User data and configuration preserved/);
   assert.match(moduleScript, /PowerShell\\Modules\\HSMessenger/);
   assert.doesNotMatch(moduleScript, /\b\d+L\b/);
+
+  // Must wrap Where-Object in @(...) before .Count for Set-StrictMode -Version Latest safety
+  for (const [label, scriptText] of [['install.ps1', installScript], ['hs.psm1', moduleScript]]) {
+    for (const line of scriptText.split(/\r?\n/)) {
+      if (line.includes('Where-Object') && line.includes('.Count')) {
+        assert.match(line, /@\(.*Where-Object.*\}\)\.Count/, `${label} must wrap Where-Object in @(...) before .Count: ${line}`);
+      }
+    }
+  }
+  // Must NOT install unrelated dependencies
+  assert.doesNotMatch(installScript, /WebView2|vc_redist|vcredist/i);
 
   const manifestRes = await fetch(`${baseUrl}/HSMessenger.psd1`);
   assert.equal(manifestRes.status, 200);
