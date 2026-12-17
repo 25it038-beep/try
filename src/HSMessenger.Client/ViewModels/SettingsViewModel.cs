@@ -1,4 +1,8 @@
 using System.Collections.ObjectModel;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
 using System.Windows.Input;
 using HSMessenger.Client.Views;
 using HSMessenger.Shared.Identity;
@@ -50,12 +54,39 @@ public sealed class SettingsViewModel : ViewModelBase
         _window = window;
     }
 
+    private static string GetConfigPath() => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "HSMessenger",
+        "config.json");
+
     private void LoadSettings()
     {
         DisplayName = _identityStore.LocalIdentity.DisplayName;
-        RenderServerUrl = ""; // Load from config
+        RenderServerUrl = "https://try-ea2y.onrender.com";
         AutoConnectRender = true;
         PreferLocalNetwork = true;
+
+        try
+        {
+            var configPath = GetConfigPath();
+            if (File.Exists(configPath))
+            {
+                var node = JsonNode.Parse(File.ReadAllText(configPath))?.AsObject();
+                if (node != null)
+                {
+                    if (node["renderServerUrl"]?.GetValue<string>() is string url && !string.IsNullOrWhiteSpace(url))
+                        RenderServerUrl = url;
+                    if (node["autoConnectRender"]?.GetValue<bool>() is bool autoConnect)
+                        AutoConnectRender = autoConnect;
+                    if (node["preferLocalNetwork"]?.GetValue<bool>() is bool preferLocal)
+                        PreferLocalNetwork = preferLocal;
+                }
+            }
+        }
+        catch
+        {
+            // Keep defaults if config.json cannot be parsed
+        }
 
         foreach (var device in _identityStore.TrustedDevices.Values)
         {
@@ -109,7 +140,41 @@ public sealed class SettingsViewModel : ViewModelBase
     private void Save()
     {
         _identityStore.UpdateDisplayName(DisplayName);
-        // Save other settings
+
+        try
+        {
+            var configPath = GetConfigPath();
+            var configDir = Path.GetDirectoryName(configPath)!;
+            Directory.CreateDirectory(configDir);
+
+            JsonObject root;
+            if (File.Exists(configPath))
+            {
+                root = JsonNode.Parse(File.ReadAllText(configPath))?.AsObject() ?? new JsonObject();
+            }
+            else
+            {
+                root = new JsonObject
+                {
+                    ["localPort"] = 0,
+                    ["discoveryPort"] = 54321,
+                    ["firstRun"] = false
+                };
+            }
+
+            root["renderServerUrl"] = string.IsNullOrWhiteSpace(RenderServerUrl)
+                ? "https://try-ea2y.onrender.com"
+                : RenderServerUrl.Trim();
+            root["autoConnectRender"] = AutoConnectRender;
+            root["preferLocalNetwork"] = PreferLocalNetwork;
+
+            File.WriteAllText(configPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch
+        {
+            // Ignore config write failure
+        }
+
         _window?.Close();
     }
 

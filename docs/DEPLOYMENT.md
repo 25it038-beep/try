@@ -102,7 +102,7 @@ The GitHub Actions workflow (`.github/workflows/ci-cd.yml`) handles:
 **Required GitHub Secrets:**
 | Secret | Description |
 |--------|-------------|
-| `RENDER_BACKEND_URL` | `https://your-app.onrender.com` |
+| `RENDER_BACKEND_URL` | `https://try-ea2y.onrender.com` |
 | `RELEASE_UPLOAD_TOKEN` | Same as Render env var |
 | `RENDER_SERVICE_ID` | From Render service settings |
 | `RENDER_API_KEY` | From Render account settings |
@@ -117,19 +117,30 @@ git push origin v1.0.0
 
 ## 3. User Installation
 
-### 3.1 One-Command Install (Recommended)
+### 3.1 One-Command Install (Recommended, PowerShell 7+)
 
-User opens PowerShell 7+ and runs:
+> **Security Note:** Piping a remote script to `Invoke-Expression` (`irm | iex`) executes downloaded code immediately. To inspect the script first:
+> ```powershell
+> irm https://try-ea2y.onrender.com/install.ps1 -OutFile Install-HSMessenger.ps1
+> Get-Content .\Install-HSMessenger.ps1
+> pwsh -File .\Install-HSMessenger.ps1
+> ```
+>
+> **Windows PowerShell 5.1 users:** `hs` and the installer require PowerShell 7+ (`pwsh`). Install PowerShell 7 with `winget install Microsoft.PowerShell`, then open `pwsh` to run the installer.
+
+User opens PowerShell 7+ (`pwsh`) and runs:
 ```powershell
-irm https://your-app.onrender.com/install.ps1 | iex
+irm https://try-ea2y.onrender.com/install.ps1 | iex
 ```
 
 This:
-1. Downloads and verifies the latest package
-2. Installs to `%LOCALAPPDATA%\HSMessenger`
-3. Creates Start Menu & Desktop shortcuts
-4. Generates device identity
-5. Launches the application
+1. Verifies PowerShell 7+, Windows 10/11 (x64), and backend `/health`
+2. Downloads the latest verified package to `%LOCALAPPDATA%\HS-Messenger-Cache`
+3. Verifies the SHA-256 checksum and ZIP integrity before extraction
+4. Atomically installs to `%LOCALAPPDATA%\HSMessenger`
+5. Creates Start Menu & Desktop shortcuts and preserves/creates `%APPDATA%\HSMessenger\config.json`
+6. Registers the persistent `hs` command in `$PROFILE.CurrentUserAllHosts`
+7. Launches the application (and displays `hs go` for future launches)
 
 ### 3.2 Persistent `hs` Command (For Developers/Power Users)
 
@@ -182,8 +193,8 @@ hs uninstall # Remove completely
 ### Installation Fails
 | Error | Solution |
 |-------|----------|
-| "PowerShell 7+ required" | Install PS7 from GitHub releases |
-| "Checksum mismatch" | Clear cache: `Remove-Item $env:LOCALAPPDATA\HSMessenger\packages -Recurse` |
+| "PowerShell 7+ required" | Install PS7 (`winget install Microsoft.PowerShell`) and run inside `pwsh` |
+| "Checksum mismatch" | Clear cache: `Remove-Item $env:LOCALAPPDATA\HS-Messenger-Cache -Recurse` |
 | "Access denied" | Run PowerShell as user (not admin), check antivirus |
 
 ### Backend Issues
@@ -207,12 +218,12 @@ hs uninstall # Remove completely
 ### Client Config (`%APPDATA%\HSMessenger\config.json`)
 ```json
 {
-  "renderServerUrl": "wss://your-app.onrender.com",
+  "renderServerUrl": "https://try-ea2y.onrender.com",
   "autoConnectRender": true,
   "preferLocalNetwork": true,
   "localPort": 0,
   "discoveryPort": 54321,
-  "firstRun": false,
+  "firstRun": true,
   "installedAt": "2026-12-17T18:00:00.0000000+00:00"
 }
 ```

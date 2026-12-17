@@ -39,7 +39,7 @@ async function main() {
   }
 
   // Get backend URL and upload token
-  const backendUrl = process.env.RENDER_BACKEND_URL || 'https://hsmessenger-backend.onrender.com';
+  const backendUrl = process.env.RENDER_BACKEND_URL || 'https://try-ea2y.onrender.com';
   const uploadToken = process.env.RELEASE_UPLOAD_TOKEN;
 
   if (!uploadToken) {

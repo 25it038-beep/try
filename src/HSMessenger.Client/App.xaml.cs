@@ -43,8 +43,14 @@ public partial class App : Application
         return Host.CreateDefaultBuilder()
             .ConfigureAppConfiguration((context, config) =>
             {
+                var userConfigPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "HSMessenger",
+                    "config.json");
+
                 config.SetBasePath(AppContext.BaseDirectory)
-                      .AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+                      .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
+                      .AddJsonFile(userConfigPath, optional: true, reloadOnChange: true);
             })
             .ConfigureServices((context, services) =>
             {
@@ -55,8 +61,13 @@ public partial class App : Application
                 services.AddSingleton<NetworkManager>(sp =>
                 {
                     var identityStore = sp.GetRequiredService<IdentityStore>();
+                    var autoConnect = context.Configuration.GetValue("AutoConnectRender", true);
                     var renderUrl = context.Configuration["RenderServerUrl"];
-                    return new NetworkManager(identityStore, string.IsNullOrEmpty(renderUrl) ? null : renderUrl);
+                    if (string.IsNullOrWhiteSpace(renderUrl))
+                    {
+                        renderUrl = "https://try-ea2y.onrender.com";
+                    }
+                    return new NetworkManager(identityStore, autoConnect ? renderUrl : null);
                 });
 
                 // ViewModels

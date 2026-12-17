@@ -205,7 +205,7 @@ Trust Verification:
 ### Client (appsettings.json)
 ```json
 {
-  "RenderServerUrl": "wss://your-app.onrender.com",
+  "RenderServerUrl": "https://try-ea2y.onrender.com",
   "AutoConnectRender": true,
   "PreferLocalNetwork": true
 }

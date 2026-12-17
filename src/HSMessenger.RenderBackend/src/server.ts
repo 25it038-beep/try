@@ -25,7 +25,22 @@ const PORT = parseInt(process.env.PORT || '3000', 10);
 const HEARTBEAT_INTERVAL = parseInt(process.env.WS_HEARTBEAT_INTERVAL || '30000', 10);
 const MAX_MESSAGE_SIZE = parseInt(process.env.WS_MAX_MESSAGE_SIZE || '1048576', 10);
 const PACKAGE_DIR = path.join(__dirname, '..', 'packages');
-const INSTALLER_SCRIPT = path.join(__dirname, '..', 'scripts', 'Install-HSMessenger.ps1');
+const INSTALLER_SCRIPT = resolveAssetPath(
+  path.join(__dirname, '..', 'scripts', 'Install-HSMessenger.ps1'),
+  path.join(__dirname, '..', '..', '..', 'scripts', 'hs-command', 'Install-HSMessenger.ps1')
+);
+const HS_MODULE_SCRIPT = resolveAssetPath(
+  path.join(__dirname, '..', 'scripts', 'hs.psm1'),
+  path.join(__dirname, '..', '..', '..', 'scripts', 'hs-command', 'hs.psm1')
+);
+const HS_MANIFEST_FILE = resolveAssetPath(
+  path.join(__dirname, '..', 'scripts', 'HSMessenger.psd1'),
+  path.join(__dirname, '..', '..', '..', 'scripts', 'hs-command', 'HSMessenger.psd1')
+);
+
+function resolveAssetPath(primary: string, fallback: string): string {
+  return fs.existsSync(primary) ? primary : fallback;
+}
 
 // Logger
 const logger = winston.createLogger({
@@ -90,13 +105,13 @@ const server = http.createServer(async (req, res) => {
         connections: connections.size,
         timestamp: new Date().toISOString(),
         version: process.env.APP_VERSION || '1.0.0',
-        endpoints: ['/health', '/api/version', '/api/releases/latest', '/install.ps1']
+        endpoints: ['/health', '/api/version', '/api/releases/latest', '/install.ps1', '/hs.psm1']
       }));
       return;
     }
 
     // Health check
-    if (url.pathname === '/health') {
+    if (url.pathname === '/health' || url.pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         status: 'ok',
@@ -113,7 +128,8 @@ const server = http.createServer(async (req, res) => {
         const content = fs.readFileSync(INSTALLER_SCRIPT, 'utf-8');
         res.writeHead(200, {
           'Content-Type': 'application/x-powershell',
-          'Content-Disposition': 'inline; filename="Install-HSMessenger.ps1"'
+          'Content-Disposition': 'inline; filename="Install-HSMessenger.ps1"',
+          'Cache-Control': 'no-cache'
         });
         res.end(content);
       } else {
@@ -123,33 +139,71 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // Persistent hs PowerShell module
+    if (url.pathname === '/hs.psm1') {
+      if (fs.existsSync(HS_MODULE_SCRIPT)) {
+        const content = fs.readFileSync(HS_MODULE_SCRIPT, 'utf-8');
+        res.writeHead(200, {
+          'Content-Type': 'application/x-powershell',
+          'Content-Disposition': 'inline; filename="hs.psm1"',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(content);
+      } else {
+        res.writeHead(404);
+        res.end('PowerShell module not found');
+      }
+      return;
+    }
+
+    // PowerShell module manifest
+    if (url.pathname === '/HSMessenger.psd1') {
+      if (fs.existsSync(HS_MANIFEST_FILE)) {
+        const content = fs.readFileSync(HS_MANIFEST_FILE, 'utf-8');
+        res.writeHead(200, {
+          'Content-Type': 'application/x-powershell',
+          'Content-Disposition': 'inline; filename="HSMessenger.psd1"',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(content);
+      } else {
+        res.writeHead(404);
+        res.end('PowerShell module manifest not found');
+      }
+      return;
+    }
+
     // Release info API
     if (url.pathname === '/api/releases/latest') {
-      const releaseInfo = getReleaseInfo();
+      const releaseInfo = await getPublicReleaseInfo(req);
       if (releaseInfo) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
         res.end(JSON.stringify(releaseInfo));
       } else {
         res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'No release available' }));
+        res.end(JSON.stringify({
+          error: 'No release available',
+          message: 'No Windows release package has been published or uploaded to the backend yet.'
+        }));
       }
       return;
     }
 
     // Package download
     if (url.pathname === '/api/releases/download') {
-      const releaseInfo = getReleaseInfo();
-      if (releaseInfo && fs.existsSync(releaseInfo.localPath)) {
+      const releaseInfo = getLocalReleaseInfo();
+      if (releaseInfo && releaseInfo.localPath && fs.existsSync(releaseInfo.localPath)) {
         const fileStream = fs.createReadStream(releaseInfo.localPath);
         res.writeHead(200, {
           'Content-Type': 'application/zip',
           'Content-Disposition': `attachment; filename="HSMessenger-${releaseInfo.version}.zip"`,
-          'Content-Length': releaseInfo.sizeBytes
+          'Content-Length': releaseInfo.sizeBytes,
+          'X-Checksum-SHA256': releaseInfo.sha256
         });
         fileStream.pipe(res);
       } else {
-        res.writeHead(404);
-        res.end('Package not found');
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Package not found' }));
       }
       return;
     }
@@ -190,16 +244,149 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-function getReleaseInfo() {
+interface StoredReleaseInfo {
+  version: string;
+  sha256: string;
+  sizeBytes: number;
+  downloadUrl: string;
+  localPath?: string;
+  uploadedAt: string;
+}
+
+let cachedGithubRelease: { fetchedAt: number; info: StoredReleaseInfo | null } | null = null;
+
+function getPublicBaseUrl(req: http.IncomingMessage): string {
+  if (process.env.RENDER_EXTERNAL_URL) {
+    return process.env.RENDER_EXTERNAL_URL.replace(/\/+$/, '');
+  }
+  const host = req.headers.host;
+  if (host && !host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
+    const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || 'https';
+    return `${proto}://${host}`;
+  }
+  return 'https://try-ea2y.onrender.com';
+}
+
+function getLocalReleaseInfo(): StoredReleaseInfo | null {
   if (fs.existsSync(RELEASE_INFO_FILE)) {
     try {
       const content = fs.readFileSync(RELEASE_INFO_FILE, 'utf-8');
-      return JSON.parse(content);
+      const parsed = JSON.parse(content) as StoredReleaseInfo;
+      if (parsed.localPath && fs.existsSync(parsed.localPath)) {
+        return parsed;
+      }
     } catch {
       return null;
     }
   }
   return null;
+}
+
+async function getGithubReleaseInfo(): Promise<StoredReleaseInfo | null> {
+  const now = Date.now();
+  if (cachedGithubRelease && now - cachedGithubRelease.fetchedAt < 5 * 60 * 1000) {
+    return cachedGithubRelease.info;
+  }
+
+  const repo = process.env.GITHUB_RELEASE_REPO || '25it038-beep/try';
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: {
+        'User-Agent': 'HS-Messenger-Backend/1.0',
+        'Accept': 'application/vnd.github+json'
+      }
+    });
+    if (!res.ok) {
+      cachedGithubRelease = { fetchedAt: now, info: null };
+      return null;
+    }
+
+    const release = (await res.json()) as {
+      tag_name?: string;
+      published_at?: string;
+      assets?: Array<{ name: string; browser_download_url: string; size: number; digest?: string }>;
+    };
+
+    const assets = release.assets || [];
+    const zipAsset = assets.find((a) => /^HSMessenger-.*\.zip$/i.test(a.name));
+    if (!zipAsset) {
+      cachedGithubRelease = { fetchedAt: now, info: null };
+      return null;
+    }
+
+    let sha256 = '';
+    if (zipAsset.digest && zipAsset.digest.startsWith('sha256:')) {
+      sha256 = zipAsset.digest.slice('sha256:'.length).toLowerCase();
+    } else {
+      const infoAsset = assets.find((a) => a.name === 'release-info.json');
+      if (infoAsset) {
+        const infoRes = await fetch(infoAsset.browser_download_url, {
+          headers: { 'User-Agent': 'HS-Messenger-Backend/1.0' }
+        });
+        if (infoRes.ok) {
+          const infoJson = (await infoRes.json()) as { sha256?: string };
+          if (infoJson.sha256 && /^[a-f0-9]{64}$/i.test(infoJson.sha256)) {
+            sha256 = infoJson.sha256.toLowerCase();
+          }
+        }
+      }
+    }
+
+    if (!sha256 || !/^[a-f0-9]{64}$/i.test(sha256)) {
+      cachedGithubRelease = { fetchedAt: now, info: null };
+      return null;
+    }
+
+    const version = (release.tag_name || '1.0.0').replace(/^v/i, '');
+    const info: StoredReleaseInfo = {
+      version,
+      sha256,
+      sizeBytes: zipAsset.size,
+      downloadUrl: zipAsset.browser_download_url,
+      uploadedAt: release.published_at || new Date().toISOString()
+    };
+    cachedGithubRelease = { fetchedAt: now, info };
+    return info;
+  } catch (err) {
+    logger.warn('GitHub release lookup failed', { error: (err as Error).message });
+    cachedGithubRelease = { fetchedAt: now, info: null };
+    return null;
+  }
+}
+
+async function getPublicReleaseInfo(req: http.IncomingMessage) {
+  const raw = getLocalReleaseInfo() || (await getGithubReleaseInfo());
+  if (!raw || !raw.version || !raw.sha256 || !raw.sizeBytes) {
+    return null;
+  }
+
+  const baseUrl = getPublicBaseUrl(req);
+  const downloadUrl = raw.downloadUrl.startsWith('https://')
+    ? raw.downloadUrl
+    : `${baseUrl}${raw.downloadUrl.startsWith('/') ? '' : '/'}${raw.downloadUrl}`;
+
+  const payload: Record<string, any> = {
+    manifestVersion: 1,
+    version: raw.version,
+    downloadUrl,
+    sha256: raw.sha256.toLowerCase(),
+    sizeBytes: raw.sizeBytes,
+    uploadedAt: raw.uploadedAt
+  };
+
+  const privateKeyPem = process.env.RELEASE_SIGNING_PRIVATE_KEY;
+  if (privateKeyPem) {
+    try {
+      const canonical = `v1:${payload.version}:${payload.sha256}:${payload.sizeBytes}:${payload.downloadUrl}`;
+      const signature = crypto.sign('sha256', Buffer.from(canonical, 'utf-8'), privateKeyPem.replace(/\\n/g, '\n'));
+      payload.signature = signature.toString('base64');
+      payload.signatureAlgorithm = 'RSA-SHA256';
+    } catch (err) {
+      logger.warn('Failed to sign release manifest', { error: (err as Error).message });
+    }
+  }
+
+  return payload;
 }
 
 async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -209,16 +396,16 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
   }
   const body = Buffer.concat(chunks);
 
-  // Parse multipart form data (simplified - in production use a proper parser)
+  // Parse multipart form data
   const contentType = req.headers['content-type'] || '';
-  const boundaryMatch = contentType.match(/boundary=(.+)$/);
-  if (!boundaryMatch) {
+  const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+  const boundary = boundaryMatch ? (boundaryMatch[1] || boundaryMatch[2]) : '';
+  if (!boundary) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Missing boundary' }));
     return;
   }
 
-  const boundary = boundaryMatch[1];
   const parts = body.toString('binary').split(`--${boundary}`);
 
   let version = '';
@@ -229,7 +416,7 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
     if (part.includes('name="version"')) {
       version = part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '';
     } else if (part.includes('name="sha256"')) {
-      sha256 = part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '';
+      sha256 = (part.split('\r\n\r\n')[1]?.split('\r\n')[0]?.trim() || '').toLowerCase();
     } else if (part.includes('name="package"')) {
       const contentStart = part.indexOf('\r\n\r\n') + 4;
       const contentEnd = part.lastIndexOf('\r\n');
@@ -246,8 +433,20 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
     return;
   }
 
+  if (!/^[a-zA-Z0-9._-]+$/.test(version) || version.includes('..')) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid version format' }));
+    return;
+  }
+
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Invalid SHA-256 format' }));
+    return;
+  }
+
   // Verify checksum
-  const actualSha256 = crypto.createHash('sha256').update(packageBuffer).digest('hex');
+  const actualSha256 = crypto.createHash('sha256').update(packageBuffer).digest('hex').toLowerCase();
   if (actualSha256 !== sha256) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: 'Checksum mismatch' }));
@@ -260,7 +459,7 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
   fs.writeFileSync(filePath, packageBuffer);
 
   // Update release info
-  const releaseInfo = {
+  const releaseInfo: StoredReleaseInfo = {
     version,
     sha256,
     sizeBytes: packageBuffer.length,
@@ -269,6 +468,7 @@ async function handlePackageUpload(req: http.IncomingMessage, res: http.ServerRe
     uploadedAt: new Date().toISOString()
   };
   fs.writeFileSync(RELEASE_INFO_FILE, JSON.stringify(releaseInfo, null, 2));
+  cachedGithubRelease = null;
 
   logger.info('Package uploaded', { version, size: packageBuffer.length });
 
