@@ -1,6 +1,16 @@
-# HS MESSENGER – Dual Network Architecture
+# HS MESSENGER – Dual Network Architecture (HS AI Solutions)
 
-Secure, peer-to-peer messaging for Windows with dual-network support: direct local Wi-Fi and encrypted internet relay via Render.
+Secure messaging for Windows 10/11 (x64) with dual-network support: direct local Wi-Fi/LAN TCP and encrypted internet relay via Render (`https://try-ea2y.onrender.com`).
+
+## One-Command Windows Install
+
+Open **Windows PowerShell** (5.1) or **PowerShell 7+** and run:
+
+```powershell
+irm "https://try-ea2y.onrender.com/install.ps1" | iex
+```
+
+The installer automatically sets up PowerShell 7+, installs Microsoft .NET 8 Windows Desktop Runtime if missing, verifies release signatures/checksums, installs HS Messenger, registers `hs`, and launches the app. Afterward use `hs`, `hs go`, `hs status`, `hs update`, `hs repair`, or `hs uninstall`.
 
 ## Features
 

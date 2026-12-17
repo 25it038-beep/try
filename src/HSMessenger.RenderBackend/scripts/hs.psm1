@@ -29,8 +29,8 @@ $script:TrustedReleasePublicKeyPem = ""
 
 # ZIP & Package safety thresholds
 $script:MaxZipEntries = 500
-$script:MaxZipTotalUncompressedBytes = 524288000L   # 500 MB
-$script:MaxZipSingleFileBytes = 262144000L          # 250 MB
+$script:MaxZipTotalUncompressedBytes = [int64]524288000   # 500 MB
+$script:MaxZipSingleFileBytes = [int64]262144000          # 250 MB
 $script:MaxZipCompressionRatio = 50.0
 $script:MaxHttpRedirects = 5
 
@@ -42,6 +42,25 @@ function Get-HSPackageCache { Join-Path $env:LOCALAPPDATA "HS-Messenger-Cache" }
 function Get-HSConfigDir { Join-Path $env:APPDATA "HSMessenger" }
 function Get-HSAppExe { Join-Path (Get-HSInstallRoot) "HSMessenger.exe" }
 function Get-HSUserModulesRoot { Join-Path $env:USERPROFILE "Documents\PowerShell\Modules" }
+
+function Test-HSDotNet8DesktopRuntime {
+    $roots = @(
+        (Join-Path $env:ProgramFiles "dotnet"),
+        (Join-Path $env:LOCALAPPDATA "Microsoft\dotnet"),
+        $env:DOTNET_ROOT
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
+
+    foreach ($root in $roots) {
+        $sharedDesktop = Join-Path $root "shared\Microsoft.WindowsDesktop.App"
+        if (Test-Path $sharedDesktop) {
+            $dir = Get-ChildItem -Path $sharedDesktop -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^8\.\d+\.\d+' } | Select-Object -First 1
+            if ($dir -and (Test-Path (Join-Path $dir.FullName "PresentationFramework.dll"))) {
+                return $dir.Name
+            }
+        }
+    }
+    return $null
+}
 
 function Get-HSConfiguredRenderUrl {
     $configFile = Join-Path (Get-HSConfigDir) "config.json"
@@ -162,25 +181,43 @@ function Invoke-HSApiRequest {
     $url = "$($BaseUrl.TrimEnd('/'))$Endpoint"
 
     if ($Method -eq 'GET' -and -not $Body) {
-        $reqCtx = Invoke-HSValidatedHttpRequest -Url $url -TimeoutSec $TimeoutSec -AllowUnsignedDev:$AllowUnsignedDev
-        try {
-            $resp = $reqCtx.Response
+        $maxAttempts = 3
+        for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            $reqCtx = $null
             try {
-                $rawBody = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
-                if (-not $resp.IsSuccessStatusCode) {
-                    $ex = [System.Net.Http.HttpRequestException]::new("HTTP $([int]$resp.StatusCode) ($($resp.ReasonPhrase)) from ${url}: $rawBody", $null, $resp.StatusCode)
-                    throw $ex
+                $reqCtx = Invoke-HSValidatedHttpRequest -Url $url -TimeoutSec $TimeoutSec -AllowUnsignedDev:$AllowUnsignedDev
+                $resp = $reqCtx.Response
+                try {
+                    $statusCode = [int]$resp.StatusCode
+                    $rawBody = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                    if (-not $resp.IsSuccessStatusCode) {
+                        $ex = [System.Net.Http.HttpRequestException]::new("HTTP $statusCode ($($resp.ReasonPhrase)) from ${url}: $rawBody", $null, $resp.StatusCode)
+                        if ($statusCode -ge 400 -and $statusCode -lt 500) {
+                            throw $ex
+                        }
+                        throw $ex
+                    }
+                    if ([string]::IsNullOrWhiteSpace($rawBody)) { return $null }
+                    return ($rawBody | ConvertFrom-Json)
                 }
-                if ([string]::IsNullOrWhiteSpace($rawBody)) { return $null }
-                return ($rawBody | ConvertFrom-Json)
+                finally {
+                    $resp.Dispose()
+                }
+            }
+            catch {
+                $msg = $_.Exception.Message
+                $isClientHttpError = ($msg -match 'HTTP 4\d\d\b')
+                if ($isClientHttpError -or $attempt -eq $maxAttempts) {
+                    throw
+                }
+                Start-Sleep -Seconds ([int][math]::Pow(2, $attempt))
             }
             finally {
-                $resp.Dispose()
+                if ($reqCtx) {
+                    $reqCtx.Client.Dispose()
+                    $reqCtx.Handler.Dispose()
+                }
             }
-        }
-        finally {
-            $reqCtx.Client.Dispose()
-            $reqCtx.Handler.Dispose()
         }
     }
 
@@ -942,15 +979,24 @@ function Uninstall-HSMessenger {
     [CmdletBinding()]
     param(
         [switch]$Force,
-        [switch]$KeepUserData
+        [switch]$KeepUserData,
+        [switch]$RemoveUserData
     )
 
     $installRoot = Get-HSInstallRoot
     $packageCache = Get-HSPackageCache
     $configDir = Get-HSConfigDir
 
+    # Preserve user data and configuration by default unless -RemoveUserData is explicitly specified
+    $shouldRemoveUserData = $RemoveUserData.IsPresent -and (-not $KeepUserData.IsPresent)
+
     if (-not $Force) {
-        $confirm = Read-Host "⚠ This will remove HS Messenger from $installRoot. Continue? (y/N)"
+        $prompt = if ($shouldRemoveUserData) {
+            "⚠ This will remove HS Messenger AND all user data/configuration ($configDir). Continue? (y/N)"
+        } else {
+            "⚠ This will remove HS Messenger binaries, shortcuts, and CLI module (user data at $configDir will be preserved). Continue? (y/N)"
+        }
+        $confirm = Read-Host $prompt
         if ($confirm -notin @('y', 'Y', 'yes', 'YES')) {
             Write-Host "Uninstall cancelled." -ForegroundColor Yellow
             return $false
@@ -970,7 +1016,7 @@ function Uninstall-HSMessenger {
 
     if (Test-Path $installRoot) {
         Remove-Item -Path $installRoot -Recurse -Force
-        Write-Host "  ✓ Application files removed" -ForegroundColor Green
+        Write-Host "  ✓ Application binaries removed" -ForegroundColor Green
     }
 
     if (Test-Path $packageCache) {
@@ -978,16 +1024,32 @@ function Uninstall-HSMessenger {
         Write-Host "  ✓ Package cache removed" -ForegroundColor Green
     }
 
-    if (-not $KeepUserData) {
+    if ($shouldRemoveUserData) {
         if (Test-Path $configDir) {
             Remove-Item -Path $configDir -Recurse -Force
             Write-Host "  ✓ Configuration and identity data removed" -ForegroundColor Green
         }
     } else {
-        Write-Host "  ✓ User data preserved at $configDir" -ForegroundColor Green
+        Write-Host "  ✓ User data and configuration preserved at $configDir (pass -RemoveUserData to delete)" -ForegroundColor Green
     }
 
     Unregister-HSCommand
+
+    foreach ($modPath in @(
+        (Join-Path (Get-HSUserModulesRoot) "HSMessenger"),
+        $(if ($env:ProgramFiles) { Join-Path $env:ProgramFiles "PowerShell\Modules\HSMessenger" } else { $null })
+    )) {
+        if ($modPath -and (Test-Path $modPath)) {
+            try {
+                Remove-Item -Path $modPath -Recurse -Force
+                Write-Host "  ✓ Removed installed PowerShell module ($modPath)" -ForegroundColor Green
+            }
+            catch {
+                Write-Warning "Could not remove module folder '$modPath': $($_.Exception.Message)"
+            }
+        }
+    }
+
     Write-Host "  ✓ Uninstall complete" -ForegroundColor Green
     return $true
 }
@@ -1025,6 +1087,9 @@ function Get-HSStatus {
     $userModRoot = (Get-HSUserModulesRoot).TrimEnd('\', '/')
     $modInPath = ($env:PSModulePath -split [System.IO.Path]::PathSeparator | Where-Object { $_.TrimEnd('\', '/') -ieq $userModRoot }).Count -gt 0
     Write-Host "  PSModulePath: $(if ($modInPath) { '✓ Registered' } else { '⚠ Missing user Modules directory (run: hs repair)' })" -ForegroundColor $(if ($modInPath) { 'Green' } else { 'Yellow' })
+
+    $dotnet8Ver = Test-HSDotNet8DesktopRuntime
+    Write-Host "  .NET 8 WPF:   $(if ($dotnet8Ver) { "✓ v$dotnet8Ver" } else { '⚠ Missing Microsoft.WindowsDesktop.App 8.x' })" -ForegroundColor $(if ($dotnet8Ver) { 'Green' } else { 'Yellow' })
 
     $identityFile = Join-Path $configDir "IdentityStore\identity.json"
     if (Test-Path $identityFile) {
@@ -1095,6 +1160,10 @@ function Start-HSMessenger {
     if ($Wait) {
         $process.WaitForExit()
     } else {
+        Start-Sleep -Milliseconds 1200
+        if ($process.HasExited -and $process.ExitCode -ne 0) {
+            throw "HS Messenger exited unexpectedly right after launch (exit code $($process.ExitCode)). Run 'hs repair' to verify dependencies and application files."
+        }
         Write-Host "  ✓ Launched (PID: $($process.Id))" -ForegroundColor Green
     }
 }
@@ -1182,30 +1251,31 @@ function Unregister-HSCommand {
 }
 
 function Show-HSHelp {
-    Write-Host "`nHS Messenger CLI v1.0" -ForegroundColor Cyan
+    Write-Host "`nHS Messenger CLI v1.0 (HS AI Solutions)" -ForegroundColor Cyan
     Write-Host "Usage: hs <command> [options]`n" -ForegroundColor White
     Write-Host "Commands:" -ForegroundColor Cyan
     Write-Host "  hs go          Install latest verified release (if needed) and launch" -ForegroundColor Gray
     Write-Host "  hs update      Check for and atomically install latest verified update" -ForegroundColor Gray
     Write-Host "  hs repair      Verify binary, config, PowerShell module & profile; repair if needed" -ForegroundColor Gray
-    Write-Host "  hs status      Show installation, identity, config & backend status" -ForegroundColor Gray
+    Write-Host "  hs status      Show installation, identity, runtime, config & backend status" -ForegroundColor Gray
     Write-Host "  hs version     Display installed application version" -ForegroundColor Gray
     Write-Host "  hs register    Register 'hs' command in PowerShell 7 profile" -ForegroundColor Gray
     Write-Host "  hs unregister  Remove 'hs' command from PowerShell 7 profile" -ForegroundColor Gray
-    Write-Host "  hs uninstall   Safely uninstall HS Messenger (supports -KeepUserData)`n" -ForegroundColor Gray
+    Write-Host "  hs uninstall   Remove binaries/shortcuts/module (preserves user data by default; pass -RemoveUserData to purge)`n" -ForegroundColor Gray
 }
 
 function hs {
     <#
     .SYNOPSIS
-        HS Messenger command-line interface.
+        HS Messenger command-line interface (HS AI Solutions).
     .EXAMPLE
-        hs             # Show available commands
-        hs go          # Install if needed and launch HS Messenger
-        hs update      # Check for and install the latest verified release
-        hs repair      # Verify and repair application, config, module, and shortcuts
-        hs status      # Show installation, configuration, and backend status
-        hs uninstall   # Safely uninstall HS Messenger
+        hs                          # Show available commands
+        hs go                       # Install if needed and launch HS Messenger
+        hs update                   # Check for and install the latest verified release
+        hs repair                   # Verify and repair application, config, module, and shortcuts
+        hs status                   # Show installation, runtime, configuration, and backend status
+        hs uninstall                # Remove app & module (keeps user data by default)
+        hs uninstall -RemoveUserData # Also delete configuration, keys, and message history
     #>
     [CmdletBinding()]
     param(
@@ -1215,6 +1285,7 @@ function hs {
 
         [switch]$Force,
         [switch]$KeepUserData,
+        [switch]$RemoveUserData,
         [switch]$Wait,
         [switch]$AllowUnsignedDev
     )
@@ -1244,7 +1315,7 @@ function hs {
                 Get-HSStatus
             }
             'uninstall' {
-                $null = Uninstall-HSMessenger -Force:$Force -KeepUserData:$KeepUserData
+                $null = Uninstall-HSMessenger -Force:$Force -KeepUserData:$KeepUserData -RemoveUserData:$RemoveUserData
             }
             'register' {
                 Register-HSCommand -Force:$Force

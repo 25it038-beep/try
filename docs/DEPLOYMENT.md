@@ -124,33 +124,32 @@ git push origin v1.0.0
 
 ---
 
-## 3. User Installation
+## 3. User Installation (Zero Configuration)
 
-### 3.1 One-Command Install (Recommended, PowerShell 7+)
+### 3.1 One-Command Install (Windows PowerShell 5.1 or PowerShell 7+)
 
 > **Security Note:** Piping a remote script to `Invoke-Expression` (`irm | iex`) executes downloaded code immediately. To inspect the script first:
 > ```powershell
-> irm https://try-ea2y.onrender.com/install.ps1 -OutFile Install-HSMessenger.ps1
+> irm "https://try-ea2y.onrender.com/install.ps1" -OutFile Install-HSMessenger.ps1
 > Get-Content .\Install-HSMessenger.ps1
-> pwsh -File .\Install-HSMessenger.ps1
+> powershell -ExecutionPolicy Bypass -File .\Install-HSMessenger.ps1
 > ```
->
-> **Windows PowerShell 5.1 users:** `hs` and the installer require PowerShell 7+ (`pwsh`). Install PowerShell 7 with `winget install Microsoft.PowerShell`, then open `pwsh` to run the installer.
 
-User opens PowerShell 7+ (`pwsh`) and runs:
+Open **Windows PowerShell** (5.1) or **PowerShell 7+** on Windows 10/11 (x64) and run:
 ```powershell
-irm https://try-ea2y.onrender.com/install.ps1 | iex
+irm "https://try-ea2y.onrender.com/install.ps1" | iex
 ```
 
-This:
-1. Verifies PowerShell 7+, Windows 10/11 (x64), and backend `/health`
-2. Validates every HTTP redirect against trusted HTTPS hosts (`AllowAutoRedirect = $false`)
-3. Verifies RSA-SHA256 manifest signature, exact byte size, and SHA-256 checksum
-4. Downloads/reuses the verified package in `%LOCALAPPDATA%\HS-Messenger-Cache`
-5. Validates ZIP safety (path traversal, entry/size/compression-ratio limits, duplicates), PE header, version, and `--smoke-test` in staging before atomic swap with automatic rollback
-6. Creates Start Menu & Desktop shortcuts and preserves/creates `%APPDATA%\HSMessenger\config.json`
-7. Extracts the bundled PowerShell module, registers `$env:PSModulePath`, and persists `hs` in `$PROFILE.CurrentUserAllHosts`
-8. Launches the application (and displays `hs go` for future launches)
+This automatically:
+1. Bootstraps **PowerShell 7+** if launched from Windows PowerShell 5.1 (via `winget` or verified official Microsoft PowerShell release, per-user without unnecessary admin prompts) and relaunches cleanly without loops
+2. Verifies Windows 10/11 (x64), installs **Microsoft .NET 8 Windows Desktop Runtime (`Microsoft.WindowsDesktop.App` 8.x)** if missing (verified via official Microsoft `releases.json` SHA-512 + Authenticode signature), and waits for backend `/health` (handling Render cold starts)
+3. Validates every HTTP redirect against trusted HTTPS hosts (`AllowAutoRedirect = $false`)
+4. Verifies RSA-SHA256 manifest signature, exact byte size, and SHA-256 checksum
+5. Downloads/reuses the verified package in `%LOCALAPPDATA%\HS-Messenger-Cache`
+6. Validates ZIP safety (path traversal, entry/size/compression-ratio limits, duplicates), PE header, version, and `--smoke-test` in staging before atomic swap with automatic rollback
+7. Creates Start Menu & Desktop shortcuts and preserves/creates `%APPDATA%\HSMessenger\config.json`
+8. Extracts the bundled PowerShell module, registers `$env:PSModulePath`, and persists `hs` in `$PROFILE.CurrentUserAllHosts`
+9. Launches the application and displays `hs go` for future launches
 
 ### 3.2 Persistent `hs` Command (For Developers/Power Users)
 
@@ -159,12 +158,12 @@ This:
 .\scripts\Register-HSCommand.ps1
 
 # Then anytime:
-hs           # Show usage and commands
-hs go        # Install or launch
-hs update    # Check for and install latest verified release
-hs repair    # Verify and repair binary, config, module, and shortcuts
-hs status    # Check network/identity/PSModulePath status
-hs uninstall # Remove completely (supports -KeepUserData)
+hs             # Show usage and commands
+hs go          # Install or launch
+hs update      # Check for and install latest verified release
+hs repair      # Verify and repair binary, config, module, and shortcuts
+hs status      # Check network/identity/.NET runtime/PSModulePath status
+hs uninstall   # Remove app & CLI module (preserves user data by default; pass -RemoveUserData to purge)
 ```
 
 ---
@@ -270,15 +269,17 @@ hs update -Force # Force reinstall current version
 ## 8. Uninstall
 
 ```powershell
-hs uninstall              # Keep user data
-hs uninstall -KeepUserData # Explicit keep
-hs uninstall -Force        # Skip confirmation
+hs uninstall                 # Remove binaries, shortcuts & PowerShell module (preserves user data by default)
+hs uninstall -RemoveUserData # Also delete configuration, identity keys & local message history
+hs uninstall -Force          # Skip confirmation prompt
 ```
 
 Removes:
 - Application files (`%LOCALAPPDATA%\HSMessenger`)
+- Package cache (`%LOCALAPPDATA%\HS-Messenger-Cache`)
 - Shortcuts (Start Menu, Desktop)
-- Optionally user data (`%APPDATA%\HSMessenger`)
+- Installed `HSMessenger` PowerShell module & `$PROFILE` registration
+- Optionally user data (`%APPDATA%\HSMessenger`) only when `-RemoveUserData` is explicitly specified
 
 ---
 

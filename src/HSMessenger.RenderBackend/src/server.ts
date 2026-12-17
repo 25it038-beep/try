@@ -110,11 +110,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         service: 'HS Messenger Render Backend',
+        organization: 'HS AI Solutions',
         status: 'ok',
         connections: connections.size,
         timestamp: new Date().toISOString(),
         version: process.env.APP_VERSION || '1.0.0',
-        endpoints: ['/health', '/api/version', '/api/releases/latest', '/install.ps1', '/hs.psm1']
+        endpoints: ['/health', '/api/version', '/api/releases/latest', '/install.ps1', '/hs.psm1', '/HSMessenger.psd1']
       }));
       return;
     }
@@ -136,7 +137,7 @@ const server = http.createServer(async (req, res) => {
       if (fs.existsSync(INSTALLER_SCRIPT)) {
         const content = fs.readFileSync(INSTALLER_SCRIPT, 'utf-8');
         res.writeHead(200, {
-          'Content-Type': 'application/x-powershell',
+          'Content-Type': 'application/x-powershell; charset=utf-8',
           'Content-Disposition': 'inline; filename="Install-HSMessenger.ps1"',
           'Cache-Control': 'no-cache'
         });
@@ -153,7 +154,7 @@ const server = http.createServer(async (req, res) => {
       if (fs.existsSync(HS_MODULE_SCRIPT)) {
         const content = fs.readFileSync(HS_MODULE_SCRIPT, 'utf-8');
         res.writeHead(200, {
-          'Content-Type': 'application/x-powershell',
+          'Content-Type': 'application/x-powershell; charset=utf-8',
           'Content-Disposition': 'inline; filename="hs.psm1"',
           'Cache-Control': 'no-cache'
         });
@@ -170,7 +171,7 @@ const server = http.createServer(async (req, res) => {
       if (fs.existsSync(HS_MANIFEST_FILE)) {
         const content = fs.readFileSync(HS_MANIFEST_FILE, 'utf-8');
         res.writeHead(200, {
-          'Content-Type': 'application/x-powershell',
+          'Content-Type': 'application/x-powershell; charset=utf-8',
           'Content-Disposition': 'inline; filename="HSMessenger.psd1"',
           'Cache-Control': 'no-cache'
         });

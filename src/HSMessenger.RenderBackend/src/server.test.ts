@@ -128,7 +128,17 @@ test.after(async () => {
   fs.rmSync(tempPkgDir, { recursive: true, force: true });
 });
 
-test('HTTP endpoints: health, version, scripts, and empty release 404', async () => {
+test('HTTP endpoints: root metadata, health, version, scripts, and empty release 404', async () => {
+  const rootRes = await fetch(`${baseUrl}/`);
+  assert.equal(rootRes.status, 200);
+  const rootJson = (await rootRes.json()) as any;
+  assert.equal(rootJson.organization, 'HS AI Solutions');
+  assert.equal(rootJson.status, 'ok');
+  assert.ok(Array.isArray(rootJson.endpoints));
+  assert.ok(rootJson.endpoints.includes('/HSMessenger.psd1'));
+  assert.ok(rootJson.endpoints.includes('/install.ps1'));
+  assert.ok(rootJson.endpoints.includes('/hs.psm1'));
+
   const healthRes = await fetch(`${baseUrl}/health`);
   assert.equal(healthRes.status, 200);
   const health = (await healthRes.json()) as any;
@@ -141,21 +151,54 @@ test('HTTP endpoints: health, version, scripts, and empty release 404', async ()
 
   const installRes = await fetch(`${baseUrl}/install.ps1`);
   assert.equal(installRes.status, 200);
+  assert.match(installRes.headers.get('content-type') || '', /charset=utf-8/i);
   const installScript = await installRes.text();
   assert.match(installScript, /https:\/\/try-ea2y\.onrender\.com/);
   assert.match(installScript, /AllowAutoRedirect = \$false/);
+  assert.match(installScript, /HS_BOOTSTRAPPED_FROM_PS5/);
+  assert.match(installScript, /winget/);
+  assert.match(installScript, /Microsoft\.PowerShell/);
+  assert.match(installScript, /https:\/\/api\.github\.com\/repos\/PowerShell\/PowerShell\/releases\/latest/);
+  assert.match(installScript, /https:\/\/builds\.dotnet\.microsoft\.com\/dotnet\/release-metadata\/8\.0\/releases\.json/);
+  assert.match(installScript, /Microsoft\.WindowsDesktop\.App/);
+  assert.match(installScript, /Tls12/);
+  // Must stay pure ASCII so Windows PowerShell 5.1 irm | iex / -File never renders mojibake
+  assert.doesNotMatch(installScript, /[^\x00-\x7F]/);
+  // Must NOT contain PowerShell 7-only integer 'L' suffixes (e.g. 524288000L) that fail PS 5.1 parser
+  assert.doesNotMatch(installScript, /\b\d+L\b/);
+  // Must NOT install unrelated dependencies
+  assert.doesNotMatch(installScript, /WebView2|vc_redist|vcredist/i);
 
   const moduleRes = await fetch(`${baseUrl}/hs.psm1`);
   assert.equal(moduleRes.status, 200);
+  assert.match(moduleRes.headers.get('content-type') || '', /charset=utf-8/i);
   const moduleScript = await moduleRes.text();
   assert.match(moduleScript, /function hs/);
   assert.match(moduleScript, /Repair-HSMessenger/);
+  assert.match(moduleScript, /Test-HSDotNet8DesktopRuntime/);
+  assert.match(moduleScript, /-RemoveUserData/);
+  assert.match(moduleScript, /User data and configuration preserved/);
+  assert.match(moduleScript, /PowerShell\\Modules\\HSMessenger/);
+  assert.doesNotMatch(moduleScript, /\b\d+L\b/);
 
   const manifestRes = await fetch(`${baseUrl}/HSMessenger.psd1`);
   assert.equal(manifestRes.status, 200);
+  assert.match(manifestRes.headers.get('content-type') || '', /charset=utf-8/i);
 
   const emptyReleaseRes = await fetch(`${baseUrl}/api/releases/latest`);
   assert.equal(emptyReleaseRes.status, 404);
+
+  // Verify backend copy matches canonical scripts/hs-command sources
+  const repoRoot = path.resolve(__dirname, '..', '..', '..');
+  for (const [canonicalRel, backendRel] of [
+    ['scripts/hs-command/Install-HSMessenger.ps1', 'src/HSMessenger.RenderBackend/scripts/Install-HSMessenger.ps1'],
+    ['scripts/hs-command/hs.psm1', 'src/HSMessenger.RenderBackend/scripts/hs.psm1'],
+    ['scripts/hs-command/HSMessenger.psd1', 'src/HSMessenger.RenderBackend/scripts/HSMessenger.psd1']
+  ]) {
+    const canonical = fs.readFileSync(path.join(repoRoot, canonicalRel), 'utf-8');
+    const mirrored = fs.readFileSync(path.join(repoRoot, backendRel), 'utf-8');
+    assert.equal(mirrored, canonical, `${backendRel} must stay synchronized with ${canonicalRel}`);
+  }
 });
 
 test('Release upload validation rejects unauthorized, mismatched sha256, traversal zip, and missing exe', async () => {
