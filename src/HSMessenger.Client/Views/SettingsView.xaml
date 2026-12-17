@@ -55,7 +55,7 @@
                                   IsChecked="{Binding AutoConnectRender}" 
                                   Margin="0,12,0,0" />
                         
-                        <CheckBox Content "Prefer Local Network" 
+                        <CheckBox Content="Prefer Local Network" 
                                   IsChecked="{Binding PreferLocalNetwork}" 
                                   Margin="0,8,0,0" />
                     </StackPanel>

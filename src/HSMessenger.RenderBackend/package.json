@@ -11,6 +11,7 @@
     "migrate": "tsx src/database/migrate.ts",
     "release:create": "tsx scripts/create-release.ts",
     "release:upload": "tsx scripts/upload-release.ts",
+    "release:keys": "tsx scripts/generate-release-keys.ts",
     "installer:copy": "copyfiles -u 1 scripts/Install-HSMessenger.ps1 dist/scripts/"
   },
   "keywords": [

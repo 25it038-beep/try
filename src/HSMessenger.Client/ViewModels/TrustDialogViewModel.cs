@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Input;
 using HSMessenger.Client.Views;
 using HSMessenger.Shared.Identity;
@@ -14,7 +15,7 @@ public sealed class TrustDialogViewModel : ViewModelBase
     private readonly string _fingerprint;
     private readonly IdentityStore _identityStore;
     private readonly NetworkManager _networkManager;
-    private readonly Window _window;
+    private Window? _window;
 
     public string DeviceName { get; }
     public string DeviceType { get; }

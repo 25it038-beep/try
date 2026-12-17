@@ -17,7 +17,7 @@ public sealed class SettingsViewModel : ViewModelBase
 {
     private readonly IdentityStore _identityStore;
     private readonly NetworkManager _networkManager;
-    private readonly Window _window;
+    private Window? _window;
 
     public string DisplayName { get; set; } = "";
     public string Fingerprint => _identityStore.LocalIdentity.PermanentFingerprint;

@@ -11,12 +11,13 @@ on:
       version:
         description: 'Version to release (e.g., 1.0.0)'
         required: false
+        default: '1.0.0'
         type: string
 
 env:
   DOTNET_VERSION: '8.0.x'
   NODE_VERSION: '20.x'
-  RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL }}
+  RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL || 'https://try-ea2y.onrender.com' }}
   RELEASE_UPLOAD_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN }}
 
 jobs:
@@ -75,8 +76,10 @@ jobs:
   create-release:
     name: Create Release Package
     needs: test
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'))
     runs-on: windows-latest
+    outputs:
+      published: ${{ steps.release_gate.outputs.publish }}
     permissions:
       contents: write
     steps:
@@ -85,12 +88,32 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check whether release should be published
+        id: release_gate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch" -or "${{ github.ref }}".StartsWith("refs/tags/v")) {
+            echo "publish=true" >> $env:GITHUB_OUTPUT
+          } else {
+            # On push to main, publish v1.0.0 automatically if no GitHub Release exists yet
+            $existing = gh api "repos/${{ github.repository }}/releases/latest" 2>$null
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($existing)) {
+              echo "publish=true" >> $env:GITHUB_OUTPUT
+            } else {
+              echo "publish=false" >> $env:GITHUB_OUTPUT
+            }
+          }
+
       - name: Setup .NET
+        if: steps.release_gate.outputs.publish == 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Setup Node.js
+        if: steps.release_gate.outputs.publish == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -98,22 +121,29 @@ jobs:
           cache-dependency-path: src/HSMessenger.RenderBackend/package-lock.json
 
       - name: Determine version
+        if: steps.release_gate.outputs.publish == 'true'
         id: version
+        shell: pwsh
         run: |
           if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $version = "${{ github.event.inputs.version }}"
+            $ver = "${{ github.event.inputs.version }}".Trim()
+            if ([string]::IsNullOrWhiteSpace($ver)) { $ver = "1.0.0" }
+          } elseif ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $ver = "${{ github.ref_name }}".TrimStart('v')
           } else {
-            $version = "${{ github.ref_name }}".TrimStart('v')
+            $ver = "1.0.0"
           }
-          echo "version=$version" >> $env:GITHUB_OUTPUT
-          echo "tag=v$version" >> $env:GITHUB_OUTPUT
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=v$ver" >> $env:GITHUB_OUTPUT
 
       - name: Build .NET Client
+        if: steps.release_gate.outputs.publish == 'true'
         run: |
           dotnet restore HSMessenger.sln
           dotnet publish src/HSMessenger.Client/HSMessenger.Client.csproj -c Release -r win-x64 --self-contained false -o build/output/HSMessenger -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }} -p:FileVersion=${{ steps.version.outputs.version }}
 
       - name: Create Release Package
+        if: steps.release_gate.outputs.publish == 'true'
         working-directory: src/HSMessenger.RenderBackend
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
@@ -124,6 +154,7 @@ jobs:
           npm run release:create
 
       - name: Upload Release Artifacts
+        if: steps.release_gate.outputs.publish == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: release-package
@@ -132,8 +163,8 @@ jobs:
             src/HSMessenger.RenderBackend/packages/release-info.json
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.release_gate.outputs.publish == 'true'
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: HS Messenger ${{ steps.version.outputs.tag }}
@@ -146,7 +177,7 @@ jobs:
   deploy-backend:
     name: Deploy Render Backend
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.RENDER_API_KEY != '' && secrets.RENDER_SERVICE_ID != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -162,8 +193,8 @@ jobs:
   # ==================== UPLOAD RELEASE ====================
   upload-release:
     name: Upload Release to Backend
-    needs: [create-release, deploy-backend]
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+    needs: [create-release]
+    if: success() && needs.create-release.outputs.published == 'true' && secrets.RELEASE_UPLOAD_TOKEN != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -190,16 +221,3 @@ jobs:
         run: |
           npm ci
           npm run release:upload
-
-  # ==================== NOTIFY ====================
-  notify:
-    name: Notify Completion
-    needs: [deploy-backend, upload-release]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Send notification
-        if: failure()
-        run: |
-          echo "::warning::Some jobs failed. Check the workflow run for details."
-        shell: bash
