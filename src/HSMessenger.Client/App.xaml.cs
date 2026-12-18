@@ -7,6 +7,7 @@ using HSMessenger.Client.ViewModels;
 using HSMessenger.Client.Views;
 using HSMessenger.Shared.Identity;
 using HSMessenger.Shared.Network;
+using HSMessenger.Shared.Session;
 using HSMessenger.Shared.Storage;
 
 namespace HSMessenger.Client;

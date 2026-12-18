@@ -33,6 +33,9 @@ public sealed class NetworkManager : IDisposable, IAsyncDisposable
     public bool IsLocalAvailable => _localTransport.IsConnected || _localDiscovery.GetDiscoveredDevices().Count > 0;
     public bool IsInternetAvailable => _renderTransport?.IsConnected == true;
 
+    public HSMessenger.Shared.Session.Session? GetSession(string remoteFingerprint, TransportType transport) =>
+        _sessionManager.GetSession(remoteFingerprint, transport);
+
     public NetworkManager(IdentityStore identityStore, string? renderServerUrl = null)
     {
         _identityStore = identityStore;
@@ -240,7 +243,7 @@ public sealed class NetworkManager : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task InitiateKeyExchange(Session session, TransportType transport, CancellationToken ct)
+    private async Task InitiateKeyExchange(HSMessenger.Shared.Session.Session session, TransportType transport, CancellationToken ct)
     {
         var localPermanent = _identityStore.LocalIdentity.PermanentKeyPair;
         var keyExchange = new KeyExchangePayload

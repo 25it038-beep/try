@@ -98,3 +98,12 @@ public enum TrustDecision
     Rejected = 2,
     Expired = 3
 }
+
+/// <summary>
+/// Direction of a stored or displayed message.
+/// </summary>
+public enum MessageDirection
+{
+    Incoming = 0,
+    Outgoing = 1
+}
