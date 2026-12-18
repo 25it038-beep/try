@@ -19,7 +19,7 @@ public static class AesGcmEncryption
     {
         ValidateParameters(key, nonce);
 
-        var ciphertext = new byte[plaintext.Length + CryptoConstants.GCM_TAG_SIZE];
+        var ciphertext = new byte[plaintext.Length];
         var tag = new byte[CryptoConstants.GCM_TAG_SIZE];
 
         using var aes = new AesGcm(key, CryptoConstants.GCM_TAG_SIZE);

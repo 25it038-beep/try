@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using HSMessenger.Shared.Crypto;
 
 namespace HSMessenger.Shared.Protocol;
 

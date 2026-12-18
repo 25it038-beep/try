@@ -1,4 +1,5 @@
 using System.Text.Json;
+using HSMessenger.Shared.Crypto;
 using HSMessenger.Shared.Protocol;
 
 namespace HSMessenger.Shared.Storage;
@@ -279,14 +280,14 @@ public sealed class MessageStore : IDisposable
 /// </summary>
 public sealed class StoredMessage
 {
-    public Guid Id { get; set; } = Guid.NewGuid()
+    public Guid Id { get; set; } = Guid.NewGuid();
     public Guid PeerMessageId { get; set; } // Message ID from peer
     public string PeerFingerprint { get; set; } = "";
     public MessageDirection Direction { get; set; }
     public MessageType Type { get; set; }
     public string Content { get; set; } = ""; // Encrypted content for non-text
     public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.UtcNow;
-    public DeliveryStatus Status { get; set; } = DeliveryStatus.Pending
+    public DeliveryStatus Status { get; set; } = DeliveryStatus.Pending;
     public TransportType TransportUsed { get; set; }
     public Guid? ReplyToId { get; set; }
     public bool IsEncrypted { get; set; } = true;

@@ -44,7 +44,8 @@ public interface INetworkTransport : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Starts the transport (listening or connecting).
-    /// </summary    Task StartAsync(CancellationToken cancellationToken = default);
+    /// </summary>
+    Task StartAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Stops the transport.

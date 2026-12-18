@@ -17,8 +17,6 @@ on:
 env:
   DOTNET_VERSION: '8.0.x'
   NODE_VERSION: '20.x'
-  RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL || 'https://try-ea2y.onrender.com' }}
-  RELEASE_UPLOAD_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN }}
 
 jobs:
   # ==================== TEST ====================
@@ -40,14 +38,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: src/HSMessenger.RenderBackend/package-lock.json
 
       - name: Cache .NET packages
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Packages.props') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
 
@@ -62,7 +58,7 @@ jobs:
 
       - name: Install Render backend dependencies
         working-directory: src/HSMessenger.RenderBackend
-        run: npm ci
+        run: npm install --legacy-peer-deps
 
       - name: Build Render backend
         working-directory: src/HSMessenger.RenderBackend
@@ -117,8 +113,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: src/HSMessenger.RenderBackend/package-lock.json
 
       - name: Determine version
         if: steps.release_gate.outputs.publish == 'true'
@@ -144,13 +138,15 @@ jobs:
 
       - name: Create Release Package
         if: steps.release_gate.outputs.publish == 'true'
+        shell: pwsh
         working-directory: src/HSMessenger.RenderBackend
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
           RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
-          RENDER_BACKEND_URL: ${{ env.RENDER_BACKEND_URL }}
+          RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL }}
         run: |
-          npm ci
+          if (-not $env:RENDER_BACKEND_URL) { $env:RENDER_BACKEND_URL = 'https://try-ea2y.onrender.com' }
+          npm install --legacy-peer-deps
           npm run release:create
 
       - name: Upload Release Artifacts
@@ -177,13 +173,27 @@ jobs:
   deploy-backend:
     name: Deploy Render Backend
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.RENDER_API_KEY != '' && secrets.RENDER_SERVICE_ID != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
+      - name: Check Render deploy configuration
+        id: check_render
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+        run: |
+          if [ -n "$RENDER_API_KEY" ] && [ -n "$RENDER_SERVICE_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
+        if: steps.check_render.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Deploy to Render
+        if: steps.check_render.outputs.enabled == 'true'
         uses: render/deploy-action@v1
         with:
           service-id: ${{ secrets.RENDER_SERVICE_ID }}
@@ -194,30 +204,46 @@ jobs:
   upload-release:
     name: Upload Release to Backend
     needs: [create-release]
-    if: success() && needs.create-release.outputs.published == 'true' && secrets.RELEASE_UPLOAD_TOKEN != ''
+    if: success() && needs.create-release.outputs.published == 'true'
     runs-on: ubuntu-latest
     steps:
+      - name: Check Render upload token
+        id: check_upload
+        env:
+          RELEASE_UPLOAD_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN }}
+        run: |
+          if [ -n "$RELEASE_UPLOAD_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
+        if: steps.check_upload.outputs.enabled == 'true'
         uses: actions/checkout@v4
 
       - name: Download Release Artifacts
+        if: steps.check_upload.outputs.enabled == 'true'
         uses: actions/download-artifact@v4
         with:
           name: release-package
           path: src/HSMessenger.RenderBackend/packages
 
       - name: Setup Node.js
+        if: steps.check_upload.outputs.enabled == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: src/HSMessenger.RenderBackend/package-lock.json
 
       - name: Upload to Render Backend
+        if: steps.check_upload.outputs.enabled == 'true'
         working-directory: src/HSMessenger.RenderBackend
         env:
-          RENDER_BACKEND_URL: ${{ env.RENDER_BACKEND_URL }}
+          RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL }}
           RELEASE_UPLOAD_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN }}
         run: |
-          npm ci
+          if [ -z "$RENDER_BACKEND_URL" ]; then
+            export RENDER_BACKEND_URL="https://try-ea2y.onrender.com"
+          fi
+          npm install --legacy-peer-deps
           npm run release:upload
