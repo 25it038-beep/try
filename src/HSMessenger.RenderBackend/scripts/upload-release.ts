@@ -35,8 +35,12 @@ async function main() {
 
   const releaseInfo: ReleaseInfo = JSON.parse(fs.readFileSync(RELEASE_INFO_FILE, 'utf-8'));
 
-  if (!fs.existsSync(releaseInfo.localPath)) {
-    console.error(`❌ Package file not found: ${releaseInfo.localPath}`);
+  const zipPath = fs.existsSync(releaseInfo.localPath)
+    ? releaseInfo.localPath
+    : path.join(PACKAGE_DIR, `HSMessenger-${releaseInfo.version}.zip`);
+
+  if (!fs.existsSync(zipPath)) {
+    console.error(`❌ Package file not found: ${zipPath}`);
     process.exit(1);
   }
 
@@ -57,7 +61,7 @@ async function main() {
 
   try {
     // Read package as base64
-    const packageBuffer = fs.readFileSync(releaseInfo.localPath);
+    const packageBuffer = fs.readFileSync(zipPath);
     const packageBase64 = packageBuffer.toString('base64');
 
     // Create form data
