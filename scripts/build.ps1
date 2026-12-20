@@ -96,7 +96,6 @@ function Publish-Client {
         "--output", $publishDir,
         "--self-contained", "false",
         "-p:PublishSingleFile=true",
-        "-p:EnableCompressionInSingleFile=true",
         "-p:IncludeNativeLibrariesForSelfExtract=true",
         "-p:Version=$version"
     )

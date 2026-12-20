@@ -70,7 +70,7 @@ function buildClient(version: string): string {
   const publishDir = path.join(OUTPUT_DIR, 'HSMessenger');
   runCommand(`dotnet restore "${CLIENT_DIR}/HSMessenger.Client.csproj"`);
   runCommand(
-    `dotnet publish "${CLIENT_DIR}/HSMessenger.Client.csproj" -c Release -r win-x64 --self-contained false -o "${publishDir}" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${version} -p:FileVersion=${version}`
+    `dotnet publish "${CLIENT_DIR}/HSMessenger.Client.csproj" -c Release -r win-x64 --self-contained false -o "${publishDir}" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${version} -p:FileVersion=${version}`
   );
 
   const exePath = path.join(publishDir, 'HSMessenger.exe');

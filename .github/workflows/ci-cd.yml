@@ -140,7 +140,7 @@ jobs:
         if: steps.release_gate.outputs.publish == 'true'
         run: |
           dotnet restore HSMessenger.sln
-          dotnet publish src/HSMessenger.Client/HSMessenger.Client.csproj -c Release -r win-x64 --self-contained false -o build/output/HSMessenger -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }} -p:FileVersion=${{ steps.version.outputs.version }}
+          dotnet publish src/HSMessenger.Client/HSMessenger.Client.csproj -c Release -r win-x64 --self-contained false -o build/output/HSMessenger -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.version.outputs.version }} -p:FileVersion=${{ steps.version.outputs.version }}
 
       - name: Create Release Package
         if: steps.release_gate.outputs.publish == 'true'
