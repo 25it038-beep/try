@@ -301,74 +301,111 @@ function getLocalReleaseInfo(): StoredReleaseInfo | null {
 
 async function getGithubReleaseInfo(): Promise<StoredReleaseInfo | null> {
   const now = Date.now();
-  if (cachedGithubRelease && now - cachedGithubRelease.fetchedAt < 5 * 60 * 1000) {
+  const cacheTtlMs = cachedGithubRelease?.info ? 5 * 60 * 1000 : 15 * 1000;
+  if (cachedGithubRelease && now - cachedGithubRelease.fetchedAt < cacheTtlMs) {
     return cachedGithubRelease.info;
   }
 
   const repo = process.env.GITHUB_RELEASE_REPO || '25it038-beep/try';
+  const apiHeaders: Record<string, string> = {
+    'User-Agent': 'HS-Messenger-Backend/1.0',
+    'Accept': 'application/vnd.github+json'
+  };
+  if (process.env.GITHUB_TOKEN) {
+    apiHeaders['Authorization'] = `Bearer ${process.env.GITHUB_TOKEN}`;
+  }
+
   try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-      headers: {
-        'User-Agent': 'HS-Messenger-Backend/1.0',
-        'Accept': 'application/vnd.github+json'
-      }
-    });
-    if (!res.ok) {
-      cachedGithubRelease = { fetchedAt: now, info: null };
-      return null;
-    }
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: apiHeaders });
+    if (res.ok) {
+      const release = (await res.json()) as {
+        tag_name?: string;
+        published_at?: string;
+        assets?: Array<{ name: string; browser_download_url: string; size: number; digest?: string }>;
+      };
 
-    const release = (await res.json()) as {
-      tag_name?: string;
-      published_at?: string;
-      assets?: Array<{ name: string; browser_download_url: string; size: number; digest?: string }>;
-    };
+      const assets = release.assets || [];
+      const zipAsset = assets.find((a) => /^HSMessenger-.*\.zip$/i.test(a.name));
+      if (zipAsset) {
+        let sha256 = '';
+        let signature: string | undefined;
+        let signatureAlgorithm: string | undefined;
+        let moduleFiles: StoredReleaseInfo['moduleFiles'];
 
-    const assets = release.assets || [];
-    const zipAsset = assets.find((a) => /^HSMessenger-.*\.zip$/i.test(a.name));
-    if (!zipAsset) {
-      cachedGithubRelease = { fetchedAt: now, info: null };
-      return null;
-    }
+        if (zipAsset.digest && zipAsset.digest.startsWith('sha256:')) {
+          sha256 = zipAsset.digest.slice('sha256:'.length).toLowerCase();
+        }
 
-    let sha256 = '';
-    if (zipAsset.digest && zipAsset.digest.startsWith('sha256:')) {
-      sha256 = zipAsset.digest.slice('sha256:'.length).toLowerCase();
-    } else {
-      const infoAsset = assets.find((a) => a.name === 'release-info.json');
-      if (infoAsset) {
-        const infoRes = await fetch(infoAsset.browser_download_url, {
-          headers: { 'User-Agent': 'HS-Messenger-Backend/1.0' }
-        });
-        if (infoRes.ok) {
-          const infoJson = (await infoRes.json()) as { sha256?: string };
-          if (infoJson.sha256 && /^[a-f0-9]{64}$/i.test(infoJson.sha256)) {
-            sha256 = infoJson.sha256.toLowerCase();
+        const infoAsset = assets.find((a) => a.name === 'release-info.json');
+        if (infoAsset) {
+          const infoRes = await fetch(infoAsset.browser_download_url, {
+            headers: { 'User-Agent': 'HS-Messenger-Backend/1.0' }
+          });
+          if (infoRes.ok) {
+            const infoJson = (await infoRes.json()) as Partial<StoredReleaseInfo>;
+            if (!sha256 && infoJson.sha256 && /^[a-f0-9]{64}$/i.test(infoJson.sha256)) {
+              sha256 = infoJson.sha256.toLowerCase();
+            }
+            if (infoJson.signature) {
+              signature = infoJson.signature;
+              signatureAlgorithm = infoJson.signatureAlgorithm || 'RSA-SHA256';
+            }
+            if (infoJson.moduleFiles) {
+              moduleFiles = infoJson.moduleFiles;
+            }
           }
+        }
+
+        if (sha256 && /^[a-f0-9]{64}$/i.test(sha256)) {
+          const version = (release.tag_name || '1.0.0').replace(/^v/i, '');
+          const info: StoredReleaseInfo = {
+            version,
+            sha256,
+            sizeBytes: zipAsset.size,
+            downloadUrl: zipAsset.browser_download_url,
+            uploadedAt: release.published_at || new Date().toISOString(),
+            ...(moduleFiles ? { moduleFiles } : {}),
+            ...(signature ? { signature, signatureAlgorithm } : {})
+          };
+          cachedGithubRelease = { fetchedAt: now, info };
+          return info;
         }
       }
     }
-
-    if (!sha256 || !/^[a-f0-9]{64}$/i.test(sha256)) {
-      cachedGithubRelease = { fetchedAt: now, info: null };
-      return null;
-    }
-
-    const version = (release.tag_name || '1.0.0').replace(/^v/i, '');
-    const info: StoredReleaseInfo = {
-      version,
-      sha256,
-      sizeBytes: zipAsset.size,
-      downloadUrl: zipAsset.browser_download_url,
-      uploadedAt: release.published_at || new Date().toISOString()
-    };
-    cachedGithubRelease = { fetchedAt: now, info };
-    return info;
   } catch (err) {
-    logger.warn('GitHub release lookup failed', { error: (err as Error).message });
-    cachedGithubRelease = { fetchedAt: now, info: null };
-    return null;
+    logger.warn('GitHub API release lookup failed, trying direct CDN fallback', { error: (err as Error).message });
   }
+
+  // Fallback to GitHub Releases CDN redirect (does not consume REST API rate limit)
+  try {
+    const infoRes = await fetch(`https://github.com/${repo}/releases/latest/download/release-info.json`, {
+      headers: { 'User-Agent': 'HS-Messenger-Backend/1.0' }
+    });
+    if (infoRes.ok) {
+      const infoJson = (await infoRes.json()) as Partial<StoredReleaseInfo>;
+      const version = (infoJson.version || '').replace(/^v/i, '').trim();
+      const sha256 = (infoJson.sha256 || '').toLowerCase().trim();
+      const sizeBytes = Number(infoJson.sizeBytes || 0);
+      if (version && /^[a-zA-Z0-9._-]+$/.test(version) && /^[a-f0-9]{64}$/.test(sha256) && sizeBytes > 0) {
+        const info: StoredReleaseInfo = {
+          version,
+          sha256,
+          sizeBytes,
+          downloadUrl: `https://github.com/${repo}/releases/download/v${version}/HSMessenger-${version}.zip`,
+          uploadedAt: infoJson.uploadedAt || new Date().toISOString(),
+          ...(infoJson.moduleFiles ? { moduleFiles: infoJson.moduleFiles } : {}),
+          ...(infoJson.signature ? { signature: infoJson.signature, signatureAlgorithm: infoJson.signatureAlgorithm || 'RSA-SHA256' } : {})
+        };
+        cachedGithubRelease = { fetchedAt: now, info };
+        return info;
+      }
+    }
+  } catch (err) {
+    logger.warn('GitHub CDN release fallback failed', { error: (err as Error).message });
+  }
+
+  cachedGithubRelease = { fetchedAt: now, info: null };
+  return null;
 }
 
 async function getPublicReleaseInfo(req: http.IncomingMessage) {
