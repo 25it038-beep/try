@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using FluentAssertions;
 using HSMessenger.Shared.Crypto;
 using HSMessenger.Shared.Protocol;
+using HSMessenger.Shared.Session;
 using Xunit;
 
 namespace HSMessenger.Tests;

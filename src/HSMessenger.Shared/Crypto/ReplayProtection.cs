@@ -8,6 +8,7 @@ namespace HSMessenger.Shared.Crypto;
 public sealed class ReplayProtection : IDisposable
 {
     private readonly ConcurrentDictionary<string, long> _receivedMessages = new();
+    private readonly ConcurrentQueue<string> _receivedOrder = new();
     private readonly ConcurrentDictionary<string, long> _sentMessages = new();
     private readonly int _windowSize;
     private readonly object _cleanupLock = new();
@@ -30,6 +31,11 @@ public sealed class ReplayProtection : IDisposable
         // Try to add as new
         if (_receivedMessages.TryAdd(messageId, now))
         {
+            _receivedOrder.Enqueue(messageId);
+            while (_receivedMessages.Count > _windowSize && _receivedOrder.TryDequeue(out var oldest))
+            {
+                _receivedMessages.TryRemove(oldest, out _);
+            }
             PeriodicCleanup(now);
             return false; // New message
         }
@@ -125,12 +131,12 @@ public sealed class ReplayProtection : IDisposable
     public void Clear()
     {
         _receivedMessages.Clear();
+        while (_receivedOrder.TryDequeue(out _)) { }
         _sentMessages.Clear();
     }
 
     public void Dispose()
     {
-        _receivedMessages.Clear();
-        _sentMessages.Clear();
+        Clear();
     }
 }

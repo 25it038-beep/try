@@ -56,7 +56,7 @@ public sealed class MessageStore : IDisposable
     {
         lock (_lock)
         {
-            var query = _messages.Values
+            IEnumerable<StoredMessage> query = _messages.Values
                 .Where(m => m.PeerFingerprint == peerFingerprint)
                 .OrderByDescending(m => m.Timestamp);
 

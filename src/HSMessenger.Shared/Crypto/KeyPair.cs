@@ -36,8 +36,8 @@ public sealed class KeyPair : IDisposable
     /// <param name="privateKeyBytes">Raw private key bytes (32 bytes for P-256)</param>
     public KeyPair(byte[] privateKeyBytes)
     {
-        if (privateKeyBytes.Length != 32)
-            throw new ArgumentException("Private key must be 32 bytes for P-256", nameof(privateKeyBytes));
+        if (privateKeyBytes.Length == 0)
+            throw new ArgumentException("Private key bytes cannot be empty", nameof(privateKeyBytes));
 
         _privateKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         _privateKey.ImportECPrivateKey(privateKeyBytes, out _);

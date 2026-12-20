@@ -69,7 +69,7 @@ public sealed class RenderWebSocketTransport : INetworkTransport
                 WebSocketReceiveResult result;
                 try
                 {
-                    result = await _webSocket.ReceiveAsync(buffer, cancellationToken);
+                    result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -153,7 +153,7 @@ public sealed class RenderWebSocketTransport : INetworkTransport
         await _sendLock.WaitAsync(cancellationToken);
         try
         {
-            await _webSocket.SendAsync(frameBytes, WebSocketMessageType.Binary, true, cancellationToken);
+            await _webSocket.SendAsync(new ArraySegment<byte>(frameBytes), WebSocketMessageType.Binary, true, cancellationToken);
             Interlocked.Add(ref _bytesSent, frameBytes.Length);
             Interlocked.Increment(ref _messagesSent);
         }

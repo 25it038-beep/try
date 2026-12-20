@@ -30,7 +30,7 @@ public sealed class DeviceIdentity
     /// <summary>
     /// Creation timestamp.
     /// </summary>
-    public DateTimeOffset CreatedAt { get; }
+    public DateTimeOffset CreatedAt { get; init; }
 
     /// <summary>
     /// Whether this is a temporary local-only identity.

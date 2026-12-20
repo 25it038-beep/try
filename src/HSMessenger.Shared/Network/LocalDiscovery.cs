@@ -79,8 +79,8 @@ public sealed class LocalDiscovery : IDisposable, IAsyncDisposable
         };
 
         var data = JsonSerializer.SerializeToUtf8Bytes(request);
-        await _multicastClient.SendAsync(data, data.Length, _multicastEndpoint, cancellationToken);
-        await _broadcastClient.SendAsync(data, data.Length, _broadcastEndpoint, cancellationToken);
+        await _multicastClient.SendAsync(data, _multicastEndpoint, cancellationToken);
+        await _broadcastClient.SendAsync(data, _broadcastEndpoint, cancellationToken);
     }
 
     /// <summary>
@@ -126,8 +126,8 @@ public sealed class LocalDiscovery : IDisposable, IAsyncDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await _multicastClient.SendAsync(data, data.Length, _multicastEndpoint, cancellationToken);
-                await _broadcastClient.SendAsync(data, data.Length, _broadcastEndpoint, cancellationToken);
+                await _multicastClient.SendAsync(data, _multicastEndpoint, cancellationToken);
+                await _broadcastClient.SendAsync(data, _broadcastEndpoint, cancellationToken);
                 await Task.Delay(ANNOUNCE_INTERVAL_MS, cancellationToken);
             }
         }

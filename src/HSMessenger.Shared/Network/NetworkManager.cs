@@ -395,7 +395,7 @@ public sealed class NetworkManager : IDisposable, IAsyncDisposable
         if (device != null)
         {
             device.PublicKey?.Dispose();
-            device.PublicKey = new KeyPair(payload.PermanentPublicKey);
+            device.PublicKey = KeyPair.FromPublicKey(payload.PermanentPublicKey);
             _identityStore.TrustDevice(device);
         }
     }
